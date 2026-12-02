@@ -1,0 +1,12 @@
+// markdownlint config (used by markdownlint-cli2 and the VS Code markdownlint extension)
+{
+  "config": {
+    "default": true,
+    // Prose docs with wide tables and links: wrapping hurts readability and diffs
+    "MD013": false,
+    // Tables use "| a | b |" with "| --- |" delimiters, not column-aligned padding
+    "MD060": { "style": "compact" }
+  },
+  // Raw pasted planning history is kept verbatim
+  "ignores": ["docs/history/**"]
+}
