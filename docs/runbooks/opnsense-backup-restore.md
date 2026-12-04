@@ -88,7 +88,7 @@ Use the [eero fallback](eero-fallback.md) to get the house online, then keep wor
 When OPNsense is down, nothing hands out DHCP and you may not be able to reach Proxmox or the switch. Prepare for that:
 
 - The Proxmox host has a static address (10.20.4.30) in `/etc/network/interfaces`, not DHCP, so it stays reachable when the router is down **(verify)**.
-- Plug the laptop into a spare Sodola port and give it a static IP, for example 10.20.4.250/22 with no gateway. Then open `https://10.20.4.30:8006` for the Proxmox console.
+- Plug the laptop into a Sodola RJ45 port (all four are in use: borrow port 2 from `pihole2`, or use the SM5310-T in a spare SFP+ port) and give it a static IP, for example 10.20.4.250/22 with no gateway. Then open `https://10.20.4.30:8006` for the Proxmox console.
 - For a fresh OPNsense install, the default LAN address is 10.20.1.1/24 **(verify)**. Give the laptop 10.20.1.250/24 until the config is restored.
 - If the switch is the problem, the MS-01's spare 2.5GbE port can reach the Proxmox host directly once it's bridged or given an address. Set that up in advance if you want it.
 

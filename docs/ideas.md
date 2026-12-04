@@ -5,7 +5,7 @@ Hardware details are kept in a private copy of this repo.
 
 ## CI/CD and DevOps learning projects
 
-Each one builds on the config-as-code setup in [decision 006](decisions/006-config-as-code-tooling.md). The order is a suggestion: earlier items are cheap and pay off right away, later ones need the earlier ones in place. The baseline lint workflow (markdownlint, `ansible-lint`, `yamllint`, `tofu validate`) is already planned in #31.
+The [rebuild plan](rebuild-plan.md#phase-7-platform-and-services-no-household-downtime) (Phase 7) sets which of these come first: #2–5 move up, while #6 (Semaphore/AWX), #7 (GitLab CI) and #8 (Forgejo) are demoted. Each one builds on the config-as-code setup in [decision 006](decisions/006-config-as-code-tooling.md). The order is a suggestion: earlier items are cheap and pay off right away, later ones need the earlier ones in place. The baseline lint workflow (markdownlint, `ansible-lint`, `yamllint`, `tofu validate`) is already planned in #31.
 
 | # | Project | What it teaches | Fits the lab because |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ Each one builds on the config-as-code setup in [decision 006](decisions/006-conf
 | 9 | **GitOps on Kubernetes** | Argo CD (or Flux) reconciling `k8s/` | Already planned in #19; try Flux there as a comparison |
 | 10 | **Logs next to metrics** | Loki + Alloy shipping logs into the Grafana from #16 | OPNsense, Proxmox, and Pi-hole logs in one place; add to #16 when stage 2 is done |
 
-Skipped for now: Backstage and other platform-engineering portals, service meshes, and Crossplane. They solve team-scale problems a single-person lab doesn't have.
+Skipped for now: Backstage and other platform-engineering portals, and Crossplane. They solve team-scale problems a single-person lab doesn't have. A service mesh (Istio) was moved into the cluster plan (#19) on 2026-12-02, because it shows up in DevSecOps job postings.
 
 ## SmartiPi touchscreen kits
 
@@ -100,6 +100,31 @@ The XPS 8910's x16 slot is free since the TX401 went into the x4 slot. An HBA th
 
 **Why over more USB:** an HBA removes the USB bridge as a single point of failure for every disk. **Why not yet:** the 4× 8TB pool isn't full, and the NAS PSU replacement (#14) comes first.
 
+## Reciprocal off-site backups with a family member
+
+**Goal:** a NAS at my house and one at a family member's house in another city, each holding the other's off-site backups. Replaces the S3 leg of the rebuild's Phase 7h for bulk data ([rebuild plan](rebuild-plan.md#phase-7-platform-and-services-no-household-downtime)). Fits after Phase 7a, once Proxmox Backup Server and Tailscale exist.
+
+- **Link:** Tailscale on each NAS, with ACLs that let each NAS reach only the other's backup port. No port forwards, and both ends can be behind NAT. WireGuard between the two routers is the hands-on alternative but ties the link to both routers. Headscale can replace the hosted control plane later
+- **Backups:** restic (or Kopia) pushing to a `rest-server` on the other NAS in **append-only** mode, so ransomware on one side can't delete its own history. The receiving side prunes on a schedule with a separate credential. Data is encrypted before it leaves, so neither side can read the other's files
+- **VM backups:** a Proxmox Backup Server at each end can pull-sync from the other, keeping deduplication and verification
+- **Bandwidth:** the other end is symmetric 1 Gbps fiber (to confirm). At that speed a terabyte moves in about 3 hours, so seed over the link unless the first copy is well past 10 TB. Schedule transfers overnight and set a quota per side
+- **Alerting:** a late backup must alert (Uptime Kuma push checks or Healthchecks); silent failure is the usual way off-site backups die
+- **The other end** depends on how hands-on the other household wants to be: an appliance they run themselves (Synology, or TrueNAS on UGREEN hardware), a Debian box I manage remotely with the same Ansible, or a shared learning project. Their hardware, storage needs and interest level decide it.
+
+### Storage sizing (rough, to firm up)
+
+| Use | Rough size |
+| --- | --- |
+| Laptop images (Veeam, 2 laptops) | About 1.5× each laptop's used space: 0.5–1 TB |
+| Proxmox VM backups (PBS, about 30 days) | 0.3–0.6 TB with deduplication |
+| Documents and the finance app | Under 50 GB (SSD) |
+| Family photos and videos | Unknown: often 0.5–2 TB. Immich would give them a home on the NAS |
+| Cluster volumes, metrics and logs | 0.2–0.5 TB |
+| The other site's copy, hosted here | Unknown |
+| Media, later | 4–20+ TB |
+
+Without media, about 3–5 TB of the 24 TB pool. Keep the pool under about 80% full. SnapRAID parity must be at least as large as the largest data disk, so bigger drives mean upgrading parity first.
+
 ## Remote access from outside the house (Tailscale vs. WireGuard)
 
 **Goal:** reach the homelab (OMV, Proxmox, Home Assistant, SSH, Pi-hole as DNS) from a phone or laptop away from home, **without exposing any service's web UI or SSH to the internet**.
@@ -111,6 +136,17 @@ The XPS 8910's x16 slot is free since the TX401 went into the x4 slot. An HBA th
 | Both | WireGuard on OPNsense as the main path; Tailscale on a Pi as a backup path that doesn't depend on OPNsense | Two things to maintain |
 
 **Leaning:** Tailscale subnet router first (quick win, no WAN changes), then WireGuard on OPNsense after the cutover (#11) as the learning project. Either way, point remote clients' DNS at the Pi-holes.
+
+## IPv6 dual stack
+
+**Goal:** run IPv6 alongside IPv4 on every VLAN, as a learning project. Start once the OPNsense cutover (#11) and the VLANs (#12) are stable, as its own phase.
+
+- **Prefix delegation:** OPNsense requests a prefix from the ISP with DHCPv6-PD on the WAN (check what size the ISP hands out; a /56 gives 256 /64s, a /60 only 16). Each VLAN gets a /64, with the VLAN ID as the subnet ID (VLAN 50 → `…:50::/64`) to match the IPv4 plan ([decision 009](decisions/009-ip-addressing-plan.md))
+- **SLAAC vs DHCPv6:** router advertisements, why Android doesn't do DHCPv6, privacy addresses, and how that changes "reservations"
+- **Firewalling without NAT:** every device gets a globally routable address, so the inbound default-deny rules are the only protection. Good practice for the ICMPv6 types you must allow
+- **Dual-stack DNS:** Pi-hole on both stacks, ULA (`fd00::/8`) or stable addresses for the DNS servers, so a prefix change from the ISP doesn't break DNS
+- **Gotchas:** a changing delegated prefix renumbers every VLAN; the eeros in bridge mode pass IPv6 through (verify); the storage VLAN stays IPv4-only
+- **Skills:** directly reusable at work, where IPv6-only and dual-stack Kubernetes and cloud VPCs are increasingly common
 
 ## Outdoor Wi-Fi coverage (eero Outdoor 7)
 

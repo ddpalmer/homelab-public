@@ -1,6 +1,6 @@
 # 001 — OpenMediaVault with mergerfs + SnapRAID for the NAS
 
-**Status:** Accepted (implemented) · 2026-11
+**Status:** Accepted (implemented) · 2026-11 · OpenMediaVault replaced by plain Debian + Ansible in [011](011-nas-on-debian-with-ansible.md); the mergerfs + SnapRAID layout stands
 
 ## Context
 

@@ -4,7 +4,7 @@
 
 ## Context
 
-The ISP provides 7 Gbps through a standalone ONT. The MS-01 has two 10G SFP+ ports. The eero Max 7 units currently act as the router.
+the ISP provides 7 Gbps through a standalone ONT. The MS-01 has two 10G SFP+ ports. The eero Max 7 units currently act as the router.
 
 ## Decision
 
