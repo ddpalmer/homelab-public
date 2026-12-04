@@ -20,7 +20,7 @@ The [rebuild plan](rebuild-plan.md#phase-7-platform-and-services-no-household-do
 | 9 | **GitOps on Kubernetes** | Argo CD (or Flux) reconciling `k8s/` | Already planned in #19; try Flux there as a comparison |
 | 10 | **Logs next to metrics** | Loki + Alloy shipping logs into the Grafana from #16 | OPNsense, Proxmox, and Pi-hole logs in one place; add to #16 when stage 2 is done |
 
-Skipped for now: Backstage and other platform-engineering portals, and Crossplane. They solve team-scale problems a single-person lab doesn't have. A service mesh (Istio) was moved into the cluster plan (#19) on 2026-12-02, because it shows up in DevSecOps job postings.
+Skipped for now: Backstage and other platform-engineering portals, and Crossplane. They solve team-scale problems a single-person lab doesn't have. A service mesh (Istio) was moved into the cluster plan (#19) on 2026-12-02, for mTLS between services and as part of the cluster-security work.
 
 ## SmartiPi touchscreen kits
 
@@ -146,7 +146,7 @@ Without media, about 3–5 TB of the 24 TB pool. Keep the pool under about 80% f
 - **Firewalling without NAT:** every device gets a globally routable address, so the inbound default-deny rules are the only protection. Good practice for the ICMPv6 types you must allow
 - **Dual-stack DNS:** Pi-hole on both stacks, ULA (`fd00::/8`) or stable addresses for the DNS servers, so a prefix change from the ISP doesn't break DNS
 - **Gotchas:** a changing delegated prefix renumbers every VLAN; the eeros in bridge mode pass IPv6 through (verify); the storage VLAN stays IPv4-only
-- **Skills:** directly reusable at work, where IPv6-only and dual-stack Kubernetes and cloud VPCs are increasingly common
+- **Skills:** IPv6-only and dual-stack Kubernetes and cloud VPCs are increasingly common
 
 ## Outdoor Wi-Fi coverage (eero Outdoor 7)
 

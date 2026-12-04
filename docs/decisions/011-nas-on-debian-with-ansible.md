@@ -20,7 +20,7 @@ That made the NAS the one box that couldn't be rebuilt from the repo. I found we
 
 - **The whole NAS lives in the repo.** A rebuild is a preseed install plus one playbook run, with nothing to click through.
 - **It's still homelab-standard.** mergerfs + SnapRAID on plain Debian is the "Perfect Media Server" stack, and its author manages it with Ansible. Other homelabbers recognize it, and published Ansible roles exist.
-- **Better DevOps practice.** Job postings ask for Linux, Ansible, systemd, Samba/NFS and monitoring, not for a NAS distribution's GUI.
+- **Better DevOps practice.** The skills are Linux, Ansible, systemd, Samba/NFS and monitoring, which carry over to any server, not one NAS distribution's GUI.
 - **Opens other options.** Proxmox Backup Server installs on plain Debian, which helps settle where Proxmox backups live (#5).
 
 ## Tradeoffs

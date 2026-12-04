@@ -4,9 +4,9 @@
 
 ## Context
 
-The fixed IPs in `network/hosts.yaml` weren't planned. They are whatever the eero handed out in its default 10.20.4.0/22, later claimed as reservations. The OPNsense cutover (#11) and the VLAN plan (#12) are the moment to replace them with a scheme you can read at a glance.
+The existing fixed IPs weren't planned. They are whatever the eero handed out on its flat default subnet, later claimed as reservations. The OPNsense cutover (#11) and the VLAN plan (#12) are the moment to replace them with a scheme you can read at a glance.
 
-The NAS also has two ports (onboard 1GbE `enp2s0`, TX401 10G `enp3s0`). Decision 008 put the 1G port on an unmanaged Netgear with the Pi 3B+, on the servers VLAN, which forces both NAS ports into one subnet (bond or leave one unaddressed). The goal here is the same split as the Proxmox host: management (OMV UI, SSH) on 1G, data and storage on 10G. No managed RJ45 switch is coming soon, so the split has to work with the unmanaged GS305s on hand.
+The NAS also has two ports (onboard 1GbE `enp2s0`, TX401 10G `enp3s0`). Decision 008 put the 1G port on an unmanaged Netgear with the Pi 3B+, on the servers VLAN, which forces both NAS ports into one subnet (bond or leave one unaddressed). The goal here is the same split as the Proxmox host: management (SSH and any admin UI) on 1G, data and storage on 10G. No managed RJ45 switch is coming soon, so the split has to work with the unmanaged GS305s on hand.
 
 ## Decision
 
@@ -25,13 +25,15 @@ The VLAN ID is the third octet, so an address tells you its VLAN. Source of trut
 | 70 | `shop` | 10.20.70.0/24 | Yes, restricted | 3D printers, CNC (reachable from `lan`, can't reach it) |
 | 80 | `lab` | 10.20.80.0/24 | Yes | Kubernetes cluster (#19) and experiments |
 
-VLAN 1 (the switch default) carries nothing once the migration is done. During the migration it holds today's flat 10.20.4.0/22.
+VLAN 1 (the switch default) carries nothing in the final design.
 
-**Why 10.20.x and not 10.x or 172.16.x:**
+> **Note:** the addresses in this public copy are placeholders. `10.20.` stands in for the real prefix, so the reasoning below is about which private range to pick, not about 10.20 itself.
 
-- **10.0.0.0/8 collides with work.** Corporate VPNs often route all of 10/8, and Kubernetes defaults live there too (Talos pods 10.244.0.0/16, services 10.96.0.0/12). Staying out of 10/8 avoids overlaps when you're on a work VPN at home or running the cluster.
+**Choosing the private range:**
+
+- **Avoid 10.0.0.0/8 if you use a work VPN or Kubernetes.** Corporate VPNs often route all of 10/8, and Kubernetes defaults live there too (Talos pods 10.244.0.0/16, services 10.96.0.0/12). A home LAN inside 10/8 risks overlaps when you're on a work VPN at home or running the cluster.
 - **172.16.0.0/12 collides with Docker.** Docker's default bridge is 172.17.0.0/16 and new Compose networks take 172.18+.
-- **Not 10.20.0.x or 1.x.** Those are what hotels, coffee shops and other people's routers use. Remote access (Tailscale or WireGuard, see [ideas](../ideas.md#remote-access-from-outside-the-house-tailscale-vs-wireguard)) breaks when the far side uses the same subnet. VLAN IDs 10–80 stay clear of those.
+- **Avoid the third octets everyone uses (`.0.x` and `.1.x`).** Those are what hotels, coffee shops and other people's routers use. Remote access (Tailscale or WireGuard, see [ideas](../ideas.md#remote-access-from-outside-the-house-tailscale-vs-wireguard)) breaks when the far side uses the same subnet. Third octets of 10–80 (the VLAN IDs) stay clear of those.
 - **A /24 per VLAN** is plenty (254 hosts) and every boundary falls on a dot, which keeps firewall rules readable.
 
 ### Ranges inside every /24
@@ -50,20 +52,20 @@ VLAN 1 (the switch default) carries nothing once the migration is done. During t
 
 ### Host numbers
 
-| Host | `mgmt` (10) | `servers` (20) | `storage` (30) | `lan` (50) | `iot` (60) | Today (eero) |
-| --- | --- | --- | --- | --- | --- | --- |
-| OPNsense | .1 | .1 | — | .1 | .1 | eero is .4.1 |
-| Sodola switch | .2 | | | | | 10.20.2.1 (factory) |
-| eero #1 "Basement" | | | | .5 | | .4.1 (router mode) |
-| eero #2 "Hallway" | | | | .6 | | .4.24 |
-| eero #3 (shop) | | | | .7 | | — |
-| `mycroft` (MS-01) | .10 | | .10 | | | .4.30 |
-| `openmediavault` (NAS) | .11 | .11 | .11 | | | .4.32 |
-| `pihole2` (Pi 3B+) | | .12 | | | | .4.36 |
-| Pi 4 monitoring (#16) | .13 | | | | | — |
-| `homeassistant` (VM 102) | | | | | .30 | .4.45 |
-| `Win11` (VM 101) | | | | .30 | | — |
-| Canon TS3722 | | | | .40 | | .4.21 |
+| Host | `mgmt` (10) | `servers` (20) | `storage` (30) | `lan` (50) | `iot` (60) |
+| --- | --- | --- | --- | --- | --- |
+| OPNsense | .1 | .1 | — | .1 | .1 |
+| Sodola switch | .2 | | | | |
+| eero #1 | | | | .5 | |
+| eero #2 | | | | .6 | |
+| eero #3 (shop) | | | | .7 | |
+| Proxmox host (MS-01) | .10 | | .10 | | |
+| NAS | .11 | .11 | .11 | | |
+| Secondary Pi-hole (Pi 3B+) | | .12 | | | |
+| Pi 4 monitoring (#16) | .13 | | | | |
+| Home Assistant VM | | | | | .30 |
+| Windows 11 VM | | | | .30 | |
+| Printer | | | | .40 | |
 
 OPNsense also takes `.1` on `cameras`, `shop` and `lab`. The primary Pi-hole either shares the NAS's 10.20.20.11 (host networking) or takes 10.20.20.30 (macvlan); #9 decides. Clients then get DNS from 10.20.20.11 (or .30) and 10.20.20.12.
 
@@ -82,24 +84,24 @@ NAS addressing:
 
 | Interface | Link | Address | Default gateway | Carries |
 | --- | --- | --- | --- | --- |
-| `enp2s0` | 1G, via GS305 | 10.20.10.11/24 | No | OMV web UI, SSH |
+| `enp2s0` | 1G, via GS305 | 10.20.10.11/24 | No | SSH, admin UIs |
 | `enp3s0` | 10G, Sodola port 4 | 10.20.20.11/24 | **Yes**, 10.20.20.1 | SMB/NFS for clients, Pi-hole, updates |
 | `enp3s0.30` | 10G, tagged | 10.20.30.11/24 | No | Proxmox storage and vzdump |
 
-The OMV UI and SSH listen only on 10.20.10.11, the same pattern as the Proxmox binds in decision 007 (verify how OMV 8 restricts nginx and SSH to one address).
+SSH and any admin UI listen only on 10.20.10.11, the same pattern as the Proxmox binds in decision 007. On plain Debian ([decision 011](011-nas-on-debian-with-ansible.md)) that's a `ListenAddress` in sshd and a bind address per service, set by Ansible.
 
 **Why this, not a bond or a managed switch:**
 
-- **It's the real split, with no purchase.** Management lands in its own VLAN, behind OPNsense, which is what you asked for.
+- **It's the real split, with no purchase.** Management lands in its own VLAN, behind OPNsense.
 - **It removes 008's accepted risk.** The Pi-hole no longer shares L2 with NAS management. It sits on `servers`, where the NAS's data address is anyway.
-- **Every device on the GS305 is a management interface.** An unmanaged switch is fine where everything plugged into it belongs to one VLAN. That's the rule from the [inventory](../inventory.md#spare-switches).
+- **Every device on the GS305 is a management interface.** An unmanaged switch is fine where everything plugged into it belongs to one VLAN. That's the rule for the spare unmanaged switches.
 - **Same port count as 008.** Port 3 still frees up for eero #1.
 
 **Tradeoffs:**
 
 - **The Proxmox management link drops from 2.5G to 1G.** Since PR #41, NAS traffic uses storage VLAN 30 at 10G, so `vmbr0` only carries the UI, SSH, updates and ISO uploads. An 8 GB ISO upload takes about 70 s instead of 30 s. Decision 007's reason for `nic0` becomes "a separate port", not "2.5G".
 - **The GS305 is a single point of failure for management.** If it dies, the UIs and SSH on both hosts are unreachable, but data, storage, DNS and routing keep working. Recovery is the console, or moving a cable to a Sodola port. Put it on the UPS.
-- **The multi-homed routing trap.** The NAS answers routed clients (SMB from `lan`), so its default gateway has to be on `servers`. Admin traffic from `lan` to 10.20.10.11 would then arrive on `enp2s0` and leave on `enp3s0`. OPNsense sees half a conversation and drops it. **Fix: outbound NAT on OPNsense's `mgmt` interface** for admin traffic, so the NAS sees it coming from 10.20.10.1 and answers on the same port. This is OPNsense config (code), not OMV config. The alternative, source-based policy routing on the NAS, lives outside OMV's GUI and fights decision 006.
+- **The multi-homed routing trap.** The NAS answers routed clients (SMB from `lan`), so its default gateway has to be on `servers`. Admin traffic from `lan` to 10.20.10.11 would then arrive on `enp2s0` and leave on `enp3s0`. OPNsense sees half a conversation and drops it. **Fix: outbound NAT on OPNsense's `mgmt` interface** for admin traffic, so the NAS sees it coming from 10.20.10.1 and answers on the same port. This keeps the fix in OPNsense config (code) and the NAS simple. The alternative is source-based policy routing on the NAS. When this was decided, the NAS ran OpenMediaVault, which doesn't manage policy routing, so it would have fought decision 006. Decision 011's Ansible-managed Debian could do it, but the NAT rule is still the smaller change.
 - **Rule of thumb for multi-homed hosts:** talk to a box on the address in your own subnet if it has one. The Pi 4 (on `mgmt`) checks the NAS at 10.20.10.11, and Proxmox mounts storage at 10.20.30.11. Hitting 10.20.20.11 from `mgmt` takes an asymmetric path for the same reason.
 - **Laptops reach management only through OPNsense.** Wi-Fi is all on `lan`, so allow `lan` → `mgmt` UI/SSH from your laptop's reservation only, or later from the VPN.
 
@@ -110,7 +112,7 @@ The OMV UI and SSH listen only on 10.20.10.11, the same pattern as the Proxmox b
 
 ### Sodola management address
 
-Final: **10.20.10.2/24**, gateway 10.20.10.1, management VLAN 10. Until VLANs exist it needs an address on today's flat LAN. Steps in [Applying it](#applying-it).
+Final: **10.20.10.2/24**, gateway 10.20.10.1, management VLAN 10. Set it from a laptop on 10.20.10.250/24 plugged into the management switch, since nothing else reaches `mgmt` until OPNsense routes it.
 
 ## Config as code
 
@@ -118,26 +120,14 @@ Final: **10.20.10.2/24**, gateway 10.20.10.1, management VLAN 10. Until VLANs ex
 - `network/hosts.yaml`: one entry per host, with an address per VLAN, the MAC per interface, and `static` or `reservation`.
 - Ansible (#32) reads both and writes OPNsense's VLAN interfaces, DHCP ranges and reservations, and Unbound host overrides. OPNsense 25.x has deprecated ISC DHCP for Dnsmasq or Kea ([OPNsense docs](https://docs.opnsense.org/manual/isc.html)); pick in #11.
 - The Proxmox interfaces file, `pveproxy` and sshd binds take their addresses from `hosts.yaml` once Ansible templates them (#33).
-- The Sodola and OMV stay GUI-managed; their settings are recorded in these files and in config backups.
+- The Sodola stays GUI-managed; its settings are recorded in these files and in config backups. (The NAS was GUI-managed under OpenMediaVault when this was written; decision 011 moved it to Ansible.)
 
 ## Applying it
 
-Order matters: **cut over first, renumber second.** The OPNsense cutover keeps the flat 10.20.4.0/22 (OPNsense takes 10.20.4.1), so the eero rollback stays valid. Then move one VLAN at a time and retire 10.20.4.0/22 last.
+The original plan was an in-place migration: cut over to OPNsense on the flat eero subnet, then renumber one VLAN at a time. [Decision 010](010-rebuild-from-zero.md) replaced it with a parallel build behind the eero and a single cutover, so every host comes up on its final address from day one. The [rebuild plan](../rebuild-plan.md) has the order. Two rules from the original plan still apply:
 
-1. **Now: give the Sodola a real address on the flat LAN** (#17). **Done 2026-12-03, but straight to the final 10.20.10.2/24** instead of the interim 10.20.7.2/22 below. That skips a renumber at #12, but the switch UI is unreachable from the eero LAN and Wi-Fi until OPNsense routes `mgmt`: reach it from a laptop set to 10.20.10.250/24 on GS305 port 4. Details in [network-plan.md](../network-plan.md#sodola-management). The factory default 10.20.2.1 (with `admin`/`admin`, from the manual, unverified) isn't reachable from the eero LAN.
-   1. Plug a laptop into a free Sodola port (9–12 needs a copper SFP; or unplug the Pi from port 2 for a few minutes). Set the laptop to 10.20.2.250/24, no gateway.
-   2. Browse to <http://10.20.2.1>, log in, and **change the password first**.
-   3. Set the management IP to **10.20.7.2/22**, gateway 10.20.4.1, DNS 10.20.4.1. The eero hands out low addresses (10.20.4.21–.45 today), so the top of the /22 is free; check the eero client list first. Save, then also save to startup config if the UI separates them (unverified for Sodola).
-   4. Put the laptop back on DHCP and browse to <http://10.20.7.2>. Note the firmware version (#17).
-2. **Storage VLAN 30** goes in with the new numbers right away (10.20.30.10 host, 10.20.30.11 NAS), since nothing uses it yet.
-3. **GS305 management switch** (done 2026-12-03, [port map](../network-plan.md#gs305-management-switch-port-map)): move the MS-01 `nic0` cable from Sodola port 1 to the GS305, uplink the GS305 to port 1, and plug in the NAS `enp2s0`. Still all flat LAN, so nothing renumbers yet. Check `ethtool nic0` shows 1000Mb/s.
-4. **OPNsense cutover** (#11) on 10.20.4.0/22.
-5. **VLANs** (#12), one at a time, each with a console or laptop fallback:
-   1. `mgmt` 10: OPNsense interface, then the Sodola (**change its management VLAN while plugged into a port that's untagged in VLAN 10**, or you lock yourself out), then Proxmox `vmbr0` and its binds, then the NAS `enp2s0`, then the outbound NAT rule.
-   2. `servers` 20: NAS `enp3s0` (moves its gateway here), then `pihole2`. Update DHCP's DNS servers in the same change.
-   3. `lan` 50: eero ports, then the pool. Clients renew into it.
-   4. `iot`, `shop`, `cameras`, `lab` as devices arrive.
-6. Retire 10.20.4.0/22 when the DHCP leases page shows nothing left on it.
+- **Change the Sodola's management VLAN from a port that's already untagged in VLAN 10**, or you lock yourself out.
+- **Keep a console or a laptop on a static `.250` address** within reach for each VLAN change.
 
 ## IPv6 later
 

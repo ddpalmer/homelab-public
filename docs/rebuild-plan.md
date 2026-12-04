@@ -137,7 +137,7 @@ Pick an evening, tell the house, and have the eero app working over cellular.
 
 ### Phase 7: Platform and services (no household downtime)
 
-Phases 0–6 already read well on a résumé: everything rebuilt from Git, a decision record for each choice, IaC with remote encrypted state, VLAN segmentation. Phase 7 pulls the Kubernetes platform forward to right after the cutover, because it's the CKA/CKS practice environment (the exam vouchers expire about 2027-12) and the thing interviewers ask about most.
+Phases 0–6 already cover the foundations: everything rebuilt from Git, a decision record for each choice, IaC with remote encrypted state, VLAN segmentation. Phase 7 pulls the Kubernetes platform forward to right after the cutover, because most of the remaining learning happens there and it's the CKA/CKS practice environment.
 
 **Where each service runs:** anything the house or the lab needs to recover (DHCP, DNS, the monitoring watcher, backups, remote access) stays outside Kubernetes, on OPNsense, the NAS or the Pis. Applications go on the cluster through Argo CD. A broken cluster can't take the network down, which is the same split production platforms use.
 
@@ -146,9 +146,9 @@ Phases 0–6 already read well on a résumé: everything rebuilt from Git, a dec
 | 7a | Proxmox Backup Server on the NAS (#5), NUT (#13), Uptime Kuma (#16 stage 1), Tailscale subnet router (#56) | NAS, Pi 4 | The safety net before experimenting. PBS installs on plain Debian **(verify on Debian 13)** |
 | 7b | Talos cluster (#19): Cilium, Gateway API, cert-manager, external-dns to Pi-hole, Argo CD, NFS CSI to the NAS | Proxmox VMs, VLAN 80 | CKA practice, and the platform new services land on |
 | 7c (#57) | Real TLS: a domain in Route 53, DNS-01 certificates from Let's Encrypt, split DNS on the Pi-holes (`*.lab.<domain>`) | cert-manager; Caddy or Traefik for UIs outside the cluster | No more self-signed warnings |
-| 7d (#58) | PR-driven infrastructure: a self-hosted runner, `tofu plan` on PRs and apply on merge, OIDC to AWS; Packer templates; Renovate; gitleaks, Trivy and Checkov in CI | LXC on Proxmox, GitHub Actions | The strongest interview story in the repo ([ideas](ideas.md#cicd-and-devops-learning-projects) CI/CD #2–5) |
+| 7d (#58) | PR-driven infrastructure: a self-hosted runner, `tofu plan` on PRs and apply on merge, OIDC to AWS; Packer templates; Renovate; gitleaks, Trivy and Checkov in CI | LXC on Proxmox, GitHub Actions | Closes the loop: every infrastructure change is reviewed and applied from a PR ([ideas](ideas.md#cicd-and-devops-learning-projects) CI/CD #2–5) |
 | 7e (#16 stage 3) | Observability: kube-prometheus-stack, Loki + Alloy (OpenTelemetry-native) for OPNsense, Proxmox and NAS logs, alerts to ntfy | Cluster; the Pi 4 keeps watching from outside | Metrics, logs and alerts in one Grafana |
-| 7f (#59) | Identity and secrets: Authentik or Keycloak for SSO over OIDC (Grafana, Argo CD, Proxmox); OpenBao + External Secrets Operator in the cluster; sops stays for Ansible | Cluster | SSO and a secrets manager appear in most DevSecOps postings |
+| 7f (#59) | Identity and secrets: Authentik or Keycloak for SSO over OIDC (Grafana, Argo CD, Proxmox); OpenBao + External Secrets Operator in the cluster; sops stays for Ansible | Cluster | One login for every UI, and no long-lived secrets in files |
 | 7g (#60) | Cluster security for the CKS: Kyverno, Falco, cosign image signing, Istio ambient; Harbor as a scanning registry (optional) | Cluster | The CKS syllabus, in study order |
 | 7h (#61) | Off-site backups: restic to S3 (or to a family member's NAS, see [ideas](ideas.md#reciprocal-off-site-backups-with-a-family-member)); Velero for cluster state | NAS, cluster | Completes 3-2-1 backups, with restore drills |
 | Later | IPv6 dual stack, WireGuard on OPNsense, the Windows 11 VM (#27, whenever the finance app needs it), the shop link (#15), the eero #2 run (#18), Veeam on the laptops (#8) | — | Driven by hardware or household needs |
