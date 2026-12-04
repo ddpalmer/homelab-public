@@ -23,7 +23,7 @@ The two 2.5GbE ports are not the same chip:
 - `nic3` stays spare. If it's ever used, bond it with `nic2` rather than adding it to `vmbr1` as a second bridge port.
 - The add-in X710 (01:00.x) stays out of `/etc/network/interfaces` and is passed through to OPNsense by PCI address (decision 005).
 
-The files are checked in under `ansible/playbooks/files/mycroft/`: `interfaces`, `pveproxy`, and `sshd_config.d/10-listen.conf`. Ansible deploys them once #33 exists; until then it is copied by hand.
+The files are checked in under `ansible/playbooks/files/pve/`: `interfaces`, `pveproxy`, and `sshd_config.d/10-listen.conf`. Ansible deploys them once #33 exists; until then it is copied by hand.
 
 ## Why
 

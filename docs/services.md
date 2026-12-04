@@ -6,7 +6,7 @@ What is actually running today, and where. Hardware inventory and fixed IPs are 
 
 **Status key:** **Running** = in use today. **Built** = exists but not in service. **Planned** = has an issue, not built yet.
 
-## Proxmox VE on `mycroft` (Minisforum MS-01)
+## Proxmox VE on `pve` (Minisforum MS-01)
 
 Read VMIDs and sizing with `qm list` and `qm config <vmid>` on the host.
 
@@ -20,7 +20,7 @@ Nothing else is on Proxmox yet (`qm list`, 2026-11-30).
 
 **Backups:** vzdump target not decided yet (#5).
 
-## OpenMediaVault on `openmediavault` (Dell XPS 8910)
+## OpenMediaVault on `nas` (Dell XPS 8910)
 
 | Service | Status | Notes |
 | --- | --- | --- |
@@ -35,8 +35,8 @@ Nothing else is on Proxmox yet (`qm list`, 2026-11-30).
 
 | Device | Status | Notes |
 | --- | --- | --- |
-| eero Max 7 #1 "Basement" | Running, **router mode** | DHCP server and gateway today. Switches to bridge mode at #11 |
-| eero Max 7 #2 "Hallway" | Running, mesh node | Wireless backhaul until the Cat6 run (#18) |
+| eero Max 7 #1 | Running, **router mode** | DHCP server and gateway today. Switches to bridge mode at #11 |
+| eero Max 7 #2 | Running, mesh node | Wireless backhaul until the Cat6 run (#18) |
 | Sodola SL-SWTGW2C48NS | Installed 2026-12-02. Password changed, management IP 10.20.10.2 (2026-12-03) | Firmware 1.1.1.34 (latest). [Port map and management settings](network-plan.md#sodola-port-map). Clock/NTP and VLANs still to do (#17) |
 
 ## Raspberry Pis

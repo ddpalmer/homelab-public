@@ -91,7 +91,7 @@ Each phase ends on a branch and a PR with the configs it produced.
 ### Phase 2: Proxmox host (no household downtime)
 
 1. Unattended Proxmox VE install from the prepared ISO, with `nic0` as the management NIC at 10.20.10.10/24 and gateway 10.20.10.1 (not routing yet; that's fine).
-2. Ansible (#33): repos, updates, `/etc/network/interfaces` from `ansible/playbooks/files/mycroft/` (VLAN-aware `vmbr1` on `nic2`, `vmbr1.30` at 10.20.30.10), IOMMU kernel options, the `pveproxy` and sshd binds, SSH keys, a limited API token, and a PCI resource mapping for the X710 so OpenTofu doesn't need `root@pam` **(verify)**.
+2. Ansible (#33): repos, updates, `/etc/network/interfaces` from `ansible/playbooks/files/pve/` (VLAN-aware `vmbr1` on `nic2`, `vmbr1.30` at 10.20.30.10), IOMMU kernel options, the `pveproxy` and sshd binds, SSH keys, a limited API token, and a PCI resource mapping for the X710 so OpenTofu doesn't need `root@pam` **(verify)**.
 3. Flip Sodola port 7 to its final trunk.
 
 **Verify:** the UI answers only on <https://10.20.10.10:8006> (`ss -tlnp`); `ip -br link` shows `nic0` and `nic2` up; the X710 functions are in their own IOMMU group. **Rollback:** reinstall; nothing depends on it yet.

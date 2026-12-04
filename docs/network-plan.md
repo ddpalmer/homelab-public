@@ -43,7 +43,7 @@ flowchart LR
 ```
 
 - OPNsense owns the X710-DA2 outright (#20, decision 005). Internet traffic never touches the Proxmox host
-- Proxmox management (`vmbr0`) is on the 2.5GbE `nic0`; guests use `vmbr1` on the onboard SFP+ (decision 007). Interface map: [MS-01 interfaces](#ms-01-interfaces-mycroft)
+- Proxmox management (`vmbr0`) is on the 2.5GbE `nic0`; guests use `vmbr1` on the onboard SFP+ (decision 007). Interface map: [MS-01 interfaces](#ms-01-interfaces-pve)
 - One flat untagged LAN to start. VLANs come with #12: OPNsense's `ixl1` and the guest bridge `vmbr1` then become trunks
 - Only the Proxmox web UI and SSH use the 2.5G `vmbr0`. NAS ↔ Proxmox host traffic (vzdump, NFS) runs at 10G over storage VLAN 30 (`vmbr1.30` ↔ NAS `enp3s0.30`, 10.20.30.0/24, not routed); guests reach the NAS at 10G on the LAN (decision 007)
 - eero #1 needs a free RJ45 port at the cutover: port 3, once the NAS moves to its TX401 (#2), or the SM5310-T module in an SFP+ port. eero #2 needs a Cat6 run from the rack (#18); until then it stays on wireless mesh
@@ -90,9 +90,9 @@ flowchart LR
 - **Config as code:** OPNsense, the Proxmox host, and the Pis are configured with Ansible; Proxmox VMs are defined with OpenTofu; the NAS moves from OMV to plain Debian configured by Ansible at the rebuild (decision 011). Every box installs unattended from files in `install/` (decision 010). Config backups are the safety net. See decision 006 (#31, #32, #33).
 - **Cabling:** existing unshielded Cat6 spool + passthrough connectors for most patch cables (Cat6 is rated for 10GBASE-T to ~55 m on most NICs/switches). Exception: links through the SM5310-T SFP+ module, which is rated for Cat6a at 10G, so use factory Cat6a patches there.
 
-### MS-01 interfaces (`mycroft`)
+### MS-01 interfaces (`pve`)
 
-Mapped from `ls -l /sys/class/net/*/device` and `ip link` on 2026-12-02. Proxmox pins the onboard NICs to `nic0`–`nic3`; the add-in card keeps its kernel names. Target config: `ansible/playbooks/files/mycroft/` (`interfaces`, plus the `pveproxy` and sshd binds; decision 007).
+Mapped from `ls -l /sys/class/net/*/device` and `ip link` on 2026-12-02. Proxmox pins the onboard NICs to `nic0`–`nic3`; the add-in card keeps its kernel names. Target config: `ansible/playbooks/files/pve/` (`interfaces`, plus the `pveproxy` and sshd binds; decision 007).
 
 | Interface | PCI | Hardware | MAC | Role | Sodola port |
 | --- | --- | --- | --- | --- | --- |
@@ -345,7 +345,7 @@ Remaining work is tracked as GitHub issues, grouped by milestone. The [rebuild p
 
 **Goal:** rebuild any workstation or admin shell from git: same aliases, tools, and settings everywhere, with no secrets in the repo.
 
-- **Where:** a separate repo, `ddpalmer/dotfiles` (private to start). It follows you across machines, so it doesn't belong in this repo
+- **Where:** a separate dotfiles repo (private to start). It follows you across machines, so it doesn't belong in this repo
 - **Manager:** decide between chezmoi (per-machine templates, built-in age encryption that matches the sops + age plan in #31), GNU Stow (plain symlinks, simplest), or a bare git repo. chezmoi is the likely pick because the targets differ
 - **Targets:** `alienware` WSL (Ubuntu 26.04, the Ansible/OpenTofu control node, #31), the Argon ONE UP (arm64), a future control VM on Proxmox, and a minimal profile for the Pis and servers
 - **Contents:** `~/.bash_aliases` (git, Ansible, OpenTofu, kubectl, Docker shortcuts), `~/.bashrc`/`~/.profile` additions, `~/.gitconfig`, `~/.ssh/config` (no keys), and a bootstrap that installs the toolchain (OpenTofu from its apt repo, Ansible + ansible-lint via pipx, kubectl, jq, yq). WSL-only pieces (`explorer`/`open`, VS Code on PATH, `/etc/wsl.conf` with `appendWindowsPath = false`) only apply on WSL
