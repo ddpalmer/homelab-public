@@ -1,7 +1,8 @@
 # Network & Homelab Plan
 
 > Source of truth for the house network, homelab rack, and shop building.
-> Consolidated on 2026-11-27 from earlier planning sessions.
+> Consolidated on 2026-11-27 from the Gemini planning sessions
+> (raw history: `history/2026-11-gemini-network-planning.md`).
 > Model numbers, prices, and specs that came from Gemini are **unverified** until checked against the manufacturer.
 
 ## 1. Sites
@@ -12,6 +13,8 @@
 | Shop (detached) | 10" mini-rack (planned, "for fun") | ~200 ft from house; dusty environment, shop power has inductive loads |
 
 ## 2. Topology
+
+> **Build order:** the network is rebuilt from zero behind the eero and cut over once ([rebuild plan](rebuild-plan.md), decision 010). The cutover and VLAN steps below describe the old migration order and stay for reference.
 
 ### Initial: OPNsense live on a dedicated NIC, flat LAN on the Sodola switch (#11, #17)
 
@@ -26,21 +29,24 @@ flowchart LR
     end
     P0 --> OPN["OPNsense VM"]
     OPN --> P1
-    HOST["Onboard SFP+ 0 · vmbr0<br/>Proxmox host + other VMs"]
+    MGMT["nic0 · I226-V 2.5G · vmbr0<br/>Proxmox management"]
+    GUEST["nic2 · onboard SFP+ 1 · vmbr1<br/>VMs and LXCs"]
   end
 
   MC -- "DAC" --> P0
   P1 -- "DAC" --> SW["Sodola SL-SWTGW2C48NS"]
-  HOST -- "DAC" --> SW
-  SW -- "RJ45 1 · Cat6a" --> NAS["XPS 8910 · OMV NAS<br/>TX401"]
-  SW -- "RJ45 2 · Cat6a" --> E1["eero Max 7 #1<br/>bridge mode"]
-  SW -- "RJ45 3 · house run" --> E2["eero Max 7 #2<br/>bridge mode"]
+  GUEST -- "DAC" --> SW
+  MGMT -- "GS305 mgmt switch" --> SW
+  SW -- "port 4 · Cat6a" --> NAS["XPS 8910 · OMV NAS<br/>TX401"]
+  SW -- "port 3 · Cat6a" --> E1["eero Max 7 #1<br/>bridge mode"]
+  SW -- "port 2" --> PI["Pi 3B+ · pihole2"]
 ```
 
 - OPNsense owns the X710-DA2 outright (#20, decision 005). Internet traffic never touches the Proxmox host
-- One flat untagged LAN to start. VLANs come with #12: OPNsense's `ixl1` and the host's `vmbr0` then become trunks
-- NAS ↔ Proxmox backups run at 10G through the switch (host link on onboard SFP+ 0)
-- eero #2 needs a Cat6 run from the rack (#18); until then it stays on wireless mesh
+- Proxmox management (`vmbr0`) is on the 2.5GbE `nic0`; guests use `vmbr1` on the onboard SFP+ (decision 007). Interface map: [MS-01 interfaces](#ms-01-interfaces-pve)
+- One flat untagged LAN to start. VLANs come with #12: OPNsense's `ixl1` and the guest bridge `vmbr1` then become trunks
+- Only the Proxmox web UI and SSH use the 2.5G `vmbr0`. NAS ↔ Proxmox host traffic (vzdump, NFS) runs at 10G over storage VLAN 30 (`vmbr1.30` ↔ NAS `enp3s0.30`, 10.20.30.0/24, not routed); guests reach the NAS at 10G on the LAN (decision 007)
+- eero #1 needs a free RJ45 port at the cutover: port 3, once the NAS moves to its TX401 (#2), or the SM5310-T module in an SFP+ port. eero #2 needs a Cat6 run from the rack (#18); until then it stays on wireless mesh
 - **Fallback (no card):** OPNsense on VirtIO bridges over the onboard SFP+ ports (decision 002 design)
 - **Rollback (no OPNsense):** ONT straight into eero #1, unplug OPNsense LAN from the switch, set eero to Automatic (router) mode. Steps: [eero fallback runbook](runbooks/eero-fallback.md). Config backups: [runbooks](runbooks/README.md)
 
@@ -54,12 +60,15 @@ flowchart LR
   subgraph MS01["MS-01 · Proxmox"]
     WAN["X710 ixl0 (WAN, passthrough)"] --> OPN["OPNsense VM"]
     OPN --> LAN["X710 ixl1 (LAN trunk)"]
-    HOST["Onboard SFP+ 0 · vmbr0 (VLAN-aware)<br/>Proxmox host + VMs"]
+    MGMT["nic0 · 2.5G · vmbr0<br/>Proxmox management"]
+    GUEST["nic2 · SFP+ · vmbr1 (VLAN-aware)<br/>VMs and LXCs"]
   end
 
   LAN -- "DAC" --> CORE["House core switch<br/>Sodola SL-SWTGW2C48NS"]
-  HOST -- "DAC" --> CORE
-  CORE -- "10GBASE-T (Cat6)" --> NAS["XPS 8910 · OMV NAS"]
+  GUEST -- "DAC" --> CORE
+  MGMT -- "Cat6a" --> CORE
+  CORE -- "10GBASE-T (Cat6)" --> NAS["XPS 8910 · Debian NAS<br/>(Ansible, decision 011)"]
+  NAS -. "option · Tailscale · restic append-only (#61)" .-> REMOTE["Family member's NAS<br/>(reciprocal off-site backups)"]
   CORE -- "10GbE" --> E1["eero Max 7 #1"]
   CORE -- "10GbE" --> E2["eero Max 7 #2"]
   CORE -. "future · RJ45 4" .-> CAMSW["Camera PoE switch<br/>(house cameras)"]
@@ -74,14 +83,35 @@ flowchart LR
 
 ### Key design choices
 
-- **Router:** OPNsense as a VM on the MS-01 with a dedicated, passed-through 10Gtek X710-DA2 (`ixl0` WAN, `ixl1` LAN trunk). Proxmox host and other VMs use the onboard SFP+ 0 via `vmbr0`. See decision 005 (supersedes the bridge design in 002).
+- **Router:** OPNsense as a VM on the MS-01 with a dedicated, passed-through 10Gtek X710-DA2 (`ixl0` WAN, `ixl1` LAN trunk). Proxmox management uses the 2.5GbE `nic0` (`vmbr0`); other VMs use the onboard SFP+ `nic2` (`vmbr1`). See decision 005 (supersedes the bridge design in 002) and decision 007.
 - **ISP handoff:** standalone ONT → 6Com media converter → short DAC → MS-01. Keeps a hot 10GBASE-T transceiver out of the MS-01's SFP+ cage. Spare TP-Link SM5310-T 10GBASE-T SFP+ module on hand for a 5th RJ45 device on the switch.
 - **Wi-Fi:** 3× eero Max 7 in bridge mode behind OPNsense, all with 10G wired backhaul where possible (two in house, one in shop on the same mesh). eero currently acts as the router until OPNsense is live.
 - **Backbone:** 10G between router, NAS, eeros, and shop. Cameras and IoT on 1G/2.5G.
-- **Config as code:** OPNsense, the Proxmox host, and the Pis are configured with Ansible; Proxmox VMs are defined with OpenTofu; OMV stays GUI-managed. Config backups are the safety net. See decision 006 (#31, #32, #33).
+- **Config as code:** OPNsense, the Proxmox host, and the Pis are configured with Ansible; Proxmox VMs are defined with OpenTofu; the NAS moves from OMV to plain Debian configured by Ansible at the rebuild (decision 011). Every box installs unattended from files in `install/` (decision 010). Config backups are the safety net. See decision 006 (#31, #32, #33).
 - **Cabling:** existing unshielded Cat6 spool + passthrough connectors for most patch cables (Cat6 is rated for 10GBASE-T to ~55 m on most NICs/switches). Exception: links through the SM5310-T SFP+ module, which is rated for Cat6a at 10G, so use factory Cat6a patches there.
 
-## 3. Storage — XPS 8910 running OpenMediaVault
+### MS-01 interfaces (`pve`)
+
+Mapped from `ls -l /sys/class/net/*/device` and `ip link` on 2026-12-02. Proxmox pins the onboard NICs to `nic0`–`nic3`; the add-in card keeps its kernel names. Target config: `ansible/playbooks/files/pve/` (`interfaces`, plus the `pveproxy` and sshd binds; decision 007).
+
+| Interface | PCI | Hardware | MAC | Role | Sodola port |
+| --- | --- | --- | --- | --- | --- |
+| `nic0` | 58:00.0 | I226-V 2.5GbE (right RJ45) | (MAC kept private) | `vmbr0`, management | 1, via the GS305 management switch (decision 009) |
+| `nic1` | 5b:00.0 | I226-LM 2.5GbE (left RJ45, vPro) | (MAC kept private) | Unused | — |
+| `nic2` | 03:00.0 | Onboard X710, SFP+ 1 | (MAC kept private) | `vmbr1` guests + `vmbr1.30` storage VLAN | 7 |
+| `nic3` | 03:00.1 | Onboard X710, SFP+ 2 | (MAC kept private) | Spare (bond with `nic2` if used) | — |
+| `enp1s0f0np0` | 01:00.0 | X710-DA2 port 0 | (MAC kept private) | OPNsense `ixl0` (WAN), passthrough | 5 or 8 today (see port map) |
+| `enp1s0f1np1` | 01:00.1 | X710-DA2 port 1 | (MAC kept private) | OPNsense `ixl1` (LAN), passthrough | 5 or 8 today |
+| `wlp92s0` | 5c:00.0 | Onboard Wi-Fi | (MAC kept private) | Unused | — |
+
+- **Pending change:** today `vmbr0` (host IP + Home Assistant) is still on `nic2`, and `nic0` only has link because it was brought up by hand. Moving to the target config, steps and rollback: decision 007.
+- **A port with no `auto` bridge stays admin-down.** Linux leaves an interface down until something configures it, so the switch shows no link light. `ip link set <if> up` is a quick test but doesn't survive a reboot; the interfaces file makes it permanent.
+- **Passthrough by address, not ID.** The onboard and add-in X710s likely share PCI ID 8086:1572 (verify with `lspci -nn`), so a `vfio-pci ids=` line would grab both. Pass 01:00.0 with All Functions in the VM's hardware tab instead (#20).
+- **Which X710 port is which:** `ethtool -p enp1s0f0np0 10` blinks port 0's LED for 10 seconds (identify mode; verify the `i40e` driver supports it on this card). FreeBSD numbers `ixl` ports in PCI function order, so 01:00.0 should be `ixl0`.
+
+## 3. Storage — XPS 8910 NAS
+
+> Runs OpenMediaVault today. At the [rebuild](rebuild-plan.md) it becomes plain Debian 13 configured by Ansible, with the same mergerfs + SnapRAID layout (decision 011). OMV plugins below go away then.
 
 Role: dedicated storage and backup target, physically separate from the compute host. Light services only (e.g., Pi-hole).
 
@@ -108,17 +138,24 @@ Role: dedicated storage and backup target, physically separate from the compute 
 | Active docs / finance-app backups | SMB | Laptops, finance VM | 1TB SanDisk |
 | `archive` | SMB | — | mergerfs pool |
 
-- The desktop finance app stays hosted in the shared Windows 11 VM on Proxmox (never opened over a share). QEMU guest agent enabled so backups are filesystem-consistent; Finance-app auto-backups also go to an SMB share.
+- The finance app stays hosted in the shared Windows 11 VM on Proxmox (never opened over a share). QEMU guest agent enabled so backups are filesystem-consistent; finance-app auto-backups also go to an SMB share.
 
-## 4. Network segmentation (proposed — not yet decided)
+## 4. Network segmentation and IP plan (decision 009)
 
-| VLAN | Purpose | Notes |
-| ------ | --------- | ------- |
-| 1 / untagged | Trusted LAN + management | MS-01 mgmt, NAS, switch mgmt. NAS lives here so backup traffic doesn't cross the firewall |
-| ? | IoT / Home Assistant | |
-| ? | Shop equipment | 3D printers, CNC — can be reached from LAN, can't reach LAN |
-| 40 | Cameras / NVR | No internet; trunked over shop fiber; NVR on Proxmox or OMV |
-| ? | Lab | |
+One /24 per VLAN, `10.20.<VLAN>.0/24`, with the same ranges inside each. Design and tradeoffs: [decision 009](decisions/009-ip-addressing-plan.md). Source of truth: `network/vlans.yaml` and `network/hosts.yaml`. VLAN work is tracked in #12.
+
+| VLAN | Name | Subnet | Notes |
+| ------ | ------ | -------- | ------- |
+| 10 | `mgmt` | 10.20.10.0/24 | OPNsense, Sodola, Proxmox and NAS UI/SSH, Pi 4 monitoring. Untagged on Sodola port 1 (GS305 management switch) |
+| 20 | `servers` | 10.20.20.0/24 | NAS data (10G), both Pi-holes. Static addresses only |
+| 30 | `storage` | 10.20.30.0/24 | **Decided** (decision 007). Not routed. Proxmox host .10, NAS .11. Tagged on Sodola ports 4 and 7 |
+| 40 | `cameras` | 10.20.40.0/24 | No internet; trunked over shop fiber; NVR on Proxmox or OMV |
+| 50 | `lan` | 10.20.50.0/24 | eeros and all Wi-Fi (eero can't tag), laptops, printer |
+| 60 | `iot` | 10.20.60.0/24 | Wired IoT, Home Assistant |
+| 70 | `shop` | 10.20.70.0/24 | 3D printers, CNC: can be reached from `lan`, can't reach it |
+| 80 | `lab` | 10.20.80.0/24 | Kubernetes (#19) |
+
+Inside each /24: `.1` OPNsense, `.2`–`.9` network gear, `.10`–`.29` physical hosts (same last octet in every VLAN), `.30`–`.99` VMs and fixed devices, `.100`–`.199` DHCP, `.200`–`.249` virtual IPs, `.250`–`.254` temporary. Today's flat 10.20.4.0/22 stays through the OPNsense cutover and is retired after the VLAN migration.
 
 DNS: OPNsense DHCP hands out the Pi-holes. Upstream is Quad9 for now, moving to a local Unbound recursive resolver (#21). A secondary Pi-hole on the Raspberry Pi 3B+ keeps DNS up during NAS or MS-01 reboots (#10).
 
@@ -128,7 +165,7 @@ DNS: OPNsense DHCP hands out the Pi-holes. Upstream is Quad9 for now, moving to 
 
 | Item | Status | Notes |
 | ------ | -------- | ------- |
-| 10G NIC for XPS 8910 | **Chosen: RJ45 (10GBASE-T)** | **TP-Link TX401** (Marvell/Aquantia: v1.0 = AQC107, v2.0 = AQC113; in-kernel `atlantic` driver, no vendor driver needed), multi-gig 1/2.5/5/10G, includes a 1.5 m Cat6a cable. Alternative: Intel X550-T1 (`ixgbe`). Avoid the older, hotter X540. Installed in the x4 slot (2026-11-30), keeping x16 free. Plugs into Sodola RJ45 1. #1 |
+| 10G NIC for XPS 8910 | **Chosen: RJ45 (10GBASE-T)** | **TP-Link TX401** (Marvell/Aquantia: v1.0 = AQC107, v2.0 = AQC113; in-kernel `atlantic` driver, no vendor driver needed), multi-gig 1/2.5/5/10G, includes a 1.5 m Cat6a cable. Alternative: Intel X550-T1 (`ixgbe`). Avoid the older, hotter X540. Installed in the x4 slot (2026-11-30), keeping x16 free. Plugs into Sodola port 4. #1 |
 | Cat6a patch cables | **Ordered:** 5× Cable Matters 3 ft shielded (+1.5 m in the TX401 box) | NAS and eero #1 to the switch, spares for later. #1 |
 
 ### Core switch (#17; bought early on a Cyber Monday deal, see decision 004)
@@ -136,20 +173,57 @@ DNS: OPNsense DHCP hands out the Pi-holes. Upstream is Quad9 for now, moving to 
 | Item | Status | Notes |
 | ------ | -------- | ------- |
 | House core switch | **Ordered: Sodola SL-SWTGW2C48NS** ($186.99) | Port map below |
-| SFP+ DAC cables | **Ordered:** 2× 10Gtek 2 m passive | X710 `ixl1` → switch, MS-01 onboard SFP+ 0 → switch (the existing short DAC goes 6Com → X710 `ixl0`) |
+| SFP+ DAC cables | **Arrived:** 4× 10Gtek 2 m passive (2026-12-02) | All four in use, see the port map |
 
 #### Sodola port map
 
-| Port | Device |
-| ------ | -------- |
-| RJ45 1 | NAS (TX401) |
-| RJ45 2 | eero #1 |
-| RJ45 3 | eero #2 (needs a house Cat6 run) |
-| RJ45 4 | Spare → camera PoE switch uplink later |
-| SFP+ 1 | OPNsense LAN: X710 `ixl1` (DAC) |
-| SFP+ 2 | Shop BiDi fiber (#15) |
-| SFP+ 3 | Proxmox host + VMs: MS-01 onboard SFP+ 0 (DAC) |
-| SFP+ 4–8 | Spare (SM5310-T for a 5th RJ45 device) |
+Installed and patched 2026-12-02. Ports 1–4 are RJ45 (10GBASE-T), 5–12 are SFP+ (numbering as cabled; check it matches the front-panel labels). The eero is still the router, so this is the pre-cutover layout. The GS305 management switch went in on 2026-12-03 (decision 009).
+
+| Port | Type | Today (2026-12-03) | Cable | After the cutover (#11) |
+| --- | --- | --- | --- | --- |
+| 1 | RJ45 | Netgear GS305 management switch uplink ([GS305 port map](#gs305-management-switch-port-map)): MS-01 `nic0`, NAS onboard 1GbE | — | Same, `mgmt` VLAN 10 untagged (decision 009) |
+| 2 | RJ45 | Pi 3B+ `pihole2` | Generic Cat5 (fine: the Pi tops out near 300 Mbps) | Same, `servers` VLAN 20 untagged |
+| 3 | RJ45 | Free (the NAS onboard 1GbE moved to the GS305 on 2026-12-03) | — | eero #1, on one of its 10G ports, `lan` VLAN 50 untagged |
+| 4 | RJ45 | NAS TX401 (`enp3s0`), link up but not configured | Generic Cat6a | Same. VLAN 1 untagged + storage VLAN 30 tagged; `servers` VLAN 20 untagged after #12 |
+| 5 | SFP+ | MS-01 X710-DA2 port (0 or 1, not yet identified) | 10Gtek DAC | OPNsense LAN `ixl1` |
+| 6 | SFP+ | 6Com media converter → eero #1 LAN port (eero WAN port → ONT) | 10Gtek DAC | Free: the 6Com moves to the X710 WAN port → shop BiDi later (#15) |
+| 7 | SFP+ | MS-01 onboard SFP+ 1 (`nic2`), `vmbr0` today, `vmbr1` guests after decision 007 | 10Gtek DAC | Same. VLAN 1 untagged + storage VLAN 30 tagged |
+| 8 | SFP+ | MS-01 X710-DA2 port (the other one) | 10Gtek DAC | Free: this DAC is replaced by the 6Com's link to `ixl0` |
+| 9–12 | SFP+ | Spare | — | SM5310-T for another RJ45 device, camera PoE switch uplink |
+
+- Ports 5 and 8 show link only once the X710 ports are up (on the host for testing, or in OPNsense after passthrough). Pick `ixl1` (01:00.1) for port 5 so the LAN cable doesn't move at the cutover.
+- **RJ45 budget (decision 009):** a Netgear GS305 on port 1 is the management switch (MS-01 `nic0`, NAS onboard 1GbE, Pi 4), which frees port 3 for eero #1. Everything on it is a management interface, so an unmanaged switch is fine there. This replaces decision 008's access switch on port 2. eero #2's house run (#18) still needs another port: the SM5310-T in an SFP+ port (10G over Cat6a ≤30 m).
+
+#### Sodola management
+
+From the switch's System Information page, 2026-12-03. The admin password is in a password manager, not in this repo.
+
+| Setting | Value |
+| --- | --- |
+| Model | SL-SWTGW2C48NS (managed) |
+| Management IP | 10.20.10.2/24, set 2026-12-03 (factory 10.20.2.1). Still on untagged VLAN 1 until #12 ([decision 009](decisions/009-ip-addressing-plan.md#applying-it)) |
+| System name / location | Sodola 10G Switch / Main Rack |
+| Firmware | 1.1.1.34, built Feb 21 2025. Matches the newest file on [Sodola's firmware page](https://www.sodola-network.com/pages/firmware-updated-for-sodola-managed-switch) (`HRRF_F11134_SL-SWTGW2C48NS_0221_en`, checked 2026-12-03) |
+| Services | HTTP on (no HTTPS shown), SNMP off |
+| Clock | Wrong (2025-01-02, UTC+8). Set the time zone and NTP once the switch can reach 10.20.10.1 (#12) |
+
+- **Reaching it before #12:** the eero LAN (10.20.4.0/22) has no route to 10.20.10.0/24, so plug a laptop into GS305 port 4 with a static 10.20.10.250/24. Everything is still untagged VLAN 1, so any port works.
+- **HTTP only** sends the admin password in clear text, one more reason to keep the UI on `mgmt`.
+- Sodola's notes for upgrades: don't skip versions, back up the config first (Tools > Configuration Backup), and don't power off during the ~5 minute flash.
+
+#### GS305 management switch port map
+
+Netgear GS305 (unmanaged, 5× 1GbE), patched 2026-12-03 ([decision 009](decisions/009-ip-addressing-plan.md)). Everything on it is a management interface: it sits behind Sodola port 1, which becomes `mgmt` VLAN 10 untagged with #12. Until then it's on the flat LAN. Power it from the UPS.
+
+| Port | Device | After #12 |
+| --- | --- | --- |
+| 1 | MS-01 `nic0` (I226-V, `vmbr0`), links at 1G | 10.20.10.10 |
+| 2 | NAS onboard 1GbE (`enp2s0`, holds 10.20.4.32 today) | 10.20.10.11 |
+| 3 | Free | Pi 4 monitoring (#16), 10.20.10.13 |
+| 4 | Free | Recovery laptop (static 10.20.10.250) |
+| 5 | Uplink to Sodola port 1 | Same |
+
+- Only one uplink. An unmanaged switch doesn't run STP, so a second cable to the Sodola makes a loop.
 
 **House core switch requirements** (updated 2026-11-27)
 
@@ -201,22 +275,24 @@ DNS: OPNsense DHCP hands out the Pi-holes. Upstream is Quad9 for now, moving to 
 - Replacement PSU for the XPS 8910 (original is ~10 years old): standard ATX, ≤140 mm deep. Candidates: Seasonic Focus 450W Gold, SilverStone Strider Gold S 550W. No slimline adapter needed since the optical drive was removed.
 - UPS for the house rack + `openmediavault-nut`.
 
-## 6. Current status (as of 2026-11-30)
+## 6. Current status (as of 2026-12-02)
 
 - [x] XPS 8910: GPU removed, 4× 8GB Crucial DDR4 (32GB) — fixed POST error by reseating
 - [x] OMV installed on Samsung 840 PRO (UEFI, Secure Boot disabled)
 - [x] omv-extras + mergerfs, snapraid, writecache, backup plugins installed
 - [x] SnapRAID array + drives configured
 - [x] Ordered TX401 NAS NIC + Cat6a patches (#1), Sodola switch + 2× DACs (decision 004), X710-DA2 for OPNsense (decision 005)
-- [ ] Hardware arriving Mon 2026-11-30: NAS NIC (#2), X710 (#20, test within the return window), switch (#17), then OPNsense cutover (#11)
+- [x] Sodola switch racked and patched (2026-12-02, #17); see the port map in §5
+- [ ] NAS on its TX401 (#2), X710 tested (#20, within the return window), Proxmox management moved to `nic0` (decision 007), then OPNsense cutover (#11)
 
-Remaining work is tracked as GitHub issues, grouped by milestone:
+Remaining work is tracked as GitHub issues, grouped by milestone. The [rebuild plan](rebuild-plan.md) sets the order:
 
 | Phase | Issues |
 | ------- | -------- |
 | 1: NAS online at 10G | ~~#1 order NIC + Cat6a~~ · #2 install 10G NIC · #3 writecache · #4 shares + Proxmox storage · #5 backup target decision · #6 OMV hardening · #7 SnapRAID schedule + SMART · #8 Veeam on laptops |
-| 2: Router and services | #17 install switch · #20 install + test X710 · #18 eero #2 cable run · #9 Compose + Pi-hole · #10 secondary Pi-hole on Pi 3B+ · #16 monitoring on Pi 4 · #11 OPNsense cutover · #12 VLAN plan · #13 NUT · #14 replace NAS PSU |
+| 2: Router and services | #17 install switch · #20 install + test X710 · #18 eero #2 cable run · #9 Compose + Pi-hole · #10 secondary Pi-hole on Pi 3B+ · #16 monitoring on Pi 4 · #11 OPNsense cutover with VLANs (absorbs #12) · #13 NUT · #14 replace NAS PSU |
 | 3: Shop | #15 shop fiber link |
+| Rebuild and platform ([rebuild plan](rebuild-plan.md)) | #54 install files · #55 NAS on Debian + Ansible · #56 Tailscale · #57 real TLS · #58 PR-driven infrastructure · #59 SSO + secrets · #60 CKS security tooling · #61 off-site backups |
 
 ## 7. Future projects
 
@@ -224,7 +300,7 @@ Remaining work is tracked as GitHub issues, grouped by milestone:
 
 **Goal:** on a power outage, shut down the house rack cleanly in order before the Tripp Lite battery runs out.
 
-- **NUT server:** OMV NAS, with the UPS USB cable plugged in (`openmediavault-nut` plugin, `usbhid-ups` driver)
+- **NUT server:** the NAS, with the UPS USB cable plugged in (`nut-server` with the `usbhid-ups` driver, deployed by Ansible after the rebuild; decision 011)
 - **NUT clients:** Proxmox on the MS-01 (`upsmon` in client mode); optionally the Pis
 - **Shutdown order:** Proxmox VMs → MS-01 host → NAS last (so no vzdump is writing mid-shutdown). The NAS also powers down the USB JBOD cleanly
 - **Trigger:** low-battery or a fixed on-battery timer (e.g., 10 min), whichever comes first. Leave enough runtime for the slowest host
@@ -237,7 +313,7 @@ Remaining work is tracked as GitHub issues, grouped by milestone:
 
 **Goal:** DNS stays up when the NAS (primary Pi-hole) or the MS-01 (OPNsense) is down.
 
-- **Primary:** Pi-hole in Docker on the OMV NAS (#9)
+- **Primary:** Pi-hole in Docker on the NAS (#9)
 - **Secondary:** Raspberry Pi 3B+ (1GB) on a SupTronics X862 shield with the WD Blue 500GB moved back from the NAS. It boots from SSD (no SD-card wear) and is independent of both the NAS and the MS-01. The 3B+'s ~300 Mbps NIC is irrelevant for DNS
 - **Config sync:** blocklists and local DNS records replicated from primary to secondary (e.g., nebula-sync)
 - **Clients:** OPNsense DHCP hands out both IPs. Clients use whichever answers, so both must carry the same config
@@ -259,11 +335,23 @@ Remaining work is tracked as GitHub issues, grouped by milestone:
 
 - **Where:** VMs on the MS-01 (128GB RAM). Start with 1 control plane + 2 workers, then grow to 3 + 3 to practice HA. Talos Linux (an immutable, API-managed OS built for Kubernetes) rather than k3s on a general distro, since Talos teaches the declarative model end to end
 - **Provisioning:** OpenTofu/Terraform (`terraform/`) creates the VMs and Talos configs
-- **Stack:** Cilium (CNI + LB IPs), Gateway API ingress, cert-manager, external-dns → Pi-hole, Helm + Kustomize, Argo CD watching `k8s/` in this repo, SOPS + age for secrets, NFS CSI to OMV, kube-prometheus-stack into the #16 Grafana
-- **Tools:** kubectl, k9s, kubectx/kubens, talosctl, helm, argocd CLI
+- **Stack:** Cilium (CNI + LB IPs), Gateway API ingress, cert-manager, external-dns → Pi-hole, Helm + Kustomize, Argo CD watching `k8s/` in this repo, SOPS + age for secrets, NFS CSI to OMV, kube-prometheus-stack into the #16 Grafana. Once the base cluster is stable: Istio service mesh in ambient mode (mTLS between services, traffic policy, and mesh telemetry into Grafana). Ambient mode runs alongside Cilium as the CNI but needs specific Cilium settings (verify against the Istio docs)
+- **Tools:** kubectl, k9s, kubectx/kubens, talosctl, helm, argocd CLI, istioctl
 - **Network:** lab VLAN once #12 exists
 - **Stretch:** Raspberry Pi 5 as an arm64 worker
 - **CPU placement:** the i9-13900H is a hybrid CPU (6 P-cores + 8 E-cores). Consider pinning OPNsense to P-cores (Proxmox VM CPU affinity) and letting cluster workers use the rest, so routing isn't starved during heavy cluster work
+
+### Dotfiles repo (#50)
+
+**Goal:** rebuild any workstation or admin shell from git: same aliases, tools, and settings everywhere, with no secrets in the repo.
+
+- **Where:** a separate dotfiles repo (private to start). It follows you across machines, so it doesn't belong in this repo
+- **Manager:** decide between chezmoi (per-machine templates, built-in age encryption that matches the sops + age plan in #31), GNU Stow (plain symlinks, simplest), or a bare git repo. chezmoi is the likely pick because the targets differ
+- **Targets:** `alienware` WSL (Ubuntu 26.04, the Ansible/OpenTofu control node, #31), the Argon ONE UP (arm64), a future control VM on Proxmox, and a minimal profile for the Pis and servers
+- **Contents:** `~/.bash_aliases` (git, Ansible, OpenTofu, kubectl, Docker shortcuts), `~/.bashrc`/`~/.profile` additions, `~/.gitconfig`, `~/.ssh/config` (no keys), and a bootstrap that installs the toolchain (OpenTofu from its apt repo, Ansible + ansible-lint via pipx, kubectl, jq, yq). WSL-only pieces (`explorer`/`open`, VS Code on PATH, `/etc/wsl.conf` with `appendWindowsPath = false`) only apply on WSL
+- **Never committed:** SSH and age private keys, kubeconfigs, tokens. A secret scan runs in CI
+- **CI:** shellcheck + shfmt and markdownlint on PRs, with the same branch → PR → squash workflow as this repo
+- **Done when:** a fresh WSL distro (or the Argon ONE UP) is fully set up from the dotfiles README alone
 
 ## 8. Notes & corrections to the Gemini plan
 

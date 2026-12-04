@@ -1,6 +1,6 @@
 # 005 — Dedicated X710-DA2 passed through to OPNsense
 
-**Status:** Accepted (bought 2026-11-29) · supersedes the bridge design in [002](002-opnsense-vm-on-proxmox.md)
+**Status:** Accepted (bought 2026-11-29) · supersedes the bridge design in [002](002-opnsense-vm-on-proxmox.md) · host networking amended by [007](007-proxmox-management-on-2g5.md)
 
 ## Context
 
@@ -11,8 +11,8 @@ Decision 002 put OPNsense on VirtIO bridges sharing the MS-01's onboard SFP+ por
 Option C: a 10Gtek X710-DA2 (Intel X710-BM2, low-profile bracket) at $109.99, passed through to the OPNsense VM.
 
 - `ixl0`: WAN, from the 6Com media converter via the existing short DAC
-- `ixl1`: LAN, to Sodola SFP+ 1
-- Onboard SFP+ 0: Proxmox host + other VMs (`vmbr0`), to Sodola SFP+ 3. Onboard SFP+ 1 spare
+- `ixl1`: LAN, to Sodola port 5 (first SFP+ port)
+- Onboard SFP+ 0: Proxmox host + other VMs (`vmbr0`), to the switch. Onboard SFP+ 1 spare. Amended by [007](007-proxmox-management-on-2g5.md): management moves to the 2.5GbE `nic0`, and guests use `vmbr1` on this port
 
 ## Consequences
 

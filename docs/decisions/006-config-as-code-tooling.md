@@ -1,6 +1,6 @@
 # 006 — Config as code: Ansible for configuration, OpenTofu for VMs
 
-**Status:** Accepted · 2026-11-30
+**Status:** Accepted · 2026-11-30 · bootstrap and the install layer amended by [010](010-rebuild-from-zero.md); OMV replaced by [011](011-nas-on-debian-with-ansible.md)
 
 ## Context
 
@@ -21,7 +21,7 @@ Rule of thumb: OpenTofu builds the box, Ansible configures what runs inside it. 
 | Proxmox VMs | OpenTofu | [`bpg/proxmox`](https://github.com/bpg/terraform-provider-proxmox) | The most active Proxmox provider, already planned for the Kubernetes cluster (#19). VMs have a real lifecycle, which is what `plan`/`apply` and state are for |
 | Proxmox host | Ansible | Plain modules (`apt`, `template`, `lineinfile`) | It's a Debian box: repos, `/etc/network/interfaces`, IOMMU kernel options, SSH keys, NUT client |
 | Raspberry Pis | Ansible | Plain modules + Compose stacks from `services/` | Same Debian pattern |
-| OMV | GUI first, Ansible at the edges | No mature collection found (verify) | See OMV below |
+| OMV (replaced by plain Debian + Ansible, [011](011-nas-on-debian-with-ansible.md)) | GUI first, Ansible at the edges | No mature collection found (verify) | See OMV below |
 | Sodola switch, eeros | By hand, documented | No API | Settings live in `network/` YAML and the docs; switch config file exported as the backup |
 
 Secrets use **sops + age** (repo convention): API keys and passwords sit in `*.sops.yml` files, encrypted in git, and Ansible decrypts them at run time through `community.sops`.

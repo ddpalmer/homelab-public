@@ -1,13 +1,17 @@
 # homelab
 
-Design docs, decision records, and runbooks for my home network and homelab: a Proxmox host running an OPNsense router VM, an OpenMediaVault NAS, Raspberry Pis, and a fiber link to a detached shop building.
+Design docs, decision records, and runbooks for my home network and homelab: a Proxmox host running an OPNsense router VM, a mergerfs + SnapRAID NAS, Raspberry Pis, and a fiber link to a detached shop building.
 
 This is a public copy of a private repo. Hardware inventory, DHCP reservations, and raw planning notes stay private, and IP addresses here are placeholders. Issue numbers (#N) refer to the private repo's issues.
 
 ## What's here
 
 - **[Network plan](docs/network-plan.md):** topology, storage, VLAN plan, and the Kubernetes learning cluster
+- **[Rebuild plan](docs/rebuild-plan.md):** rebuilding the whole network from zero, with every box installed from code, built behind the existing router and cut over once
 - **[Decision records](docs/decisions/):** each significant choice, the options weighed, and why
+  - [010: Rebuild from zero](docs/decisions/010-rebuild-from-zero.md), a parallel build with unattended installs
+  - [011: NAS on plain Debian with Ansible](docs/decisions/011-nas-on-debian-with-ansible.md), replacing OpenMediaVault
+  - [009: IP addressing plan](docs/decisions/009-ip-addressing-plan.md), a /24 per VLAN with the VLAN ID in the address
   - [006: Config as code with Ansible and OpenTofu](docs/decisions/006-config-as-code-tooling.md), with encrypted S3 remote state
   - [005: Dedicated X710 NIC passed through to OPNsense](docs/decisions/005-opnsense-dedicated-x710.md)
 - **[Runbooks](docs/runbooks/):** backup, restore, and a fallback path written before the router cutover
@@ -16,9 +20,9 @@ This is a public copy of a private repo. Hardware inventory, DHCP reservations, 
 
 ## Status
 
-- **Built:** Proxmox VE on a Minisforum MS-01, Home Assistant VM, OpenMediaVault NAS with mergerfs and SnapRAID, X710-DA2 installed for passthrough
-- **In progress:** OPNsense cutover, then Ansible and OpenTofu config as code
-- **Planned:** Talos Kubernetes cluster with Cilium and Argo CD, Prometheus and Grafana monitoring, self-hosted CI runner with OIDC to AWS
+- **Built:** Proxmox VE on a Minisforum MS-01, X710-DA2 installed for passthrough, Sodola 10G core switch racked with a GS305 management switch, OpenMediaVault NAS with mergerfs and SnapRAID (to be rebuilt on Debian)
+- **Next:** the [rebuild](docs/rebuild-plan.md): unattended installs and Ansible/OpenTofu code first, then OPNsense with VLANs built behind the existing router, one cutover
+- **Planned:** Talos Kubernetes cluster with Cilium and Argo CD, real TLS with cert-manager, PR-driven OpenTofu with a self-hosted runner and OIDC to AWS, Prometheus/Loki/Grafana, SSO and OpenBao, off-site backups
 
 ## How it's run
 

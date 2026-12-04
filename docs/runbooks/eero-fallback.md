@@ -20,9 +20,9 @@
 
 1. **Note the current state.** Take a photo of the rack cabling. You'll undo this later.
 2. **Move the WAN cable.** Unplug the cable from the ONT's 10G port to the 6Com media converter. Plug the ONT straight into a 10G port on **eero #1** with the Cat6a patch cable.
-3. **Disconnect OPNsense's LAN from the switch.** Unplug the DAC in **Sodola SFP+ 1** (X710 `ixl1`). Leave eero #1 in Sodola RJ45 2. The eero is now the only router on the LAN, so wired devices on the switch (NAS, Proxmox host) keep working through it. If OPNsense stayed connected, it and the eero would both hand out DHCP on the same segment.
+3. **Disconnect OPNsense's LAN from the switch.** Unplug the DAC in **Sodola port 5** (X710 `ixl1`). Leave eero #1 in Sodola port 3. The eero is now the only router on the LAN, so wired devices on the switch (NAS, Proxmox host) keep working through it. If OPNsense stayed connected, it and the eero would both hand out DHCP on the same segment.
 4. **Switch eero to router mode.** In the eero app (over cellular): Settings → Network settings → DHCP & NAT → **Automatic**. The eeros restart; give it 2–3 minutes. (Menu names change between app versions **(verify)**.)
-5. **Wait for the WAN lease.** The ISP hands out the WAN address over DHCP **(verify)**. The ONT may hold the last lease for the OPNsense MAC address. If the eero shows no internet after 5 minutes, power-cycle the ONT (unplug it for 30 seconds).
+5. **Wait for the WAN lease.** the ISP hands out the WAN address over DHCP **(verify)**. The ONT may hold the last lease for the OPNsense MAC address. If the eero shows no internet after 5 minutes, power-cycle the ONT (unplug it for 30 seconds).
 6. **Check from a phone on Wi-Fi:** gets a 10.20.4.x address, loads a web page, and a speed test is in the expected range.
 7. **Wired devices.** Renew the lease on wired devices that use DHCP, or wait for them to renew. Fixed-IP hosts (Proxmox) keep their address because the subnet is the same (10.20.4.0/22). Once VLANs exist (#12), anything not on the untagged LAN has no router during a fallback.
    - **Switch down too?** Plug eero #1's other 10G port straight into the device you need most (usually the NAS) and skip the switch.
@@ -33,7 +33,7 @@
 1. Get OPNsense healthy first, using the Proxmox console (its LAN is unplugged, so the web UI isn't reachable yet).
 2. Set the eero back to **Bridge** in the app (Settings → Network settings → DHCP & NAT → Bridge). Do this before re-cabling so the eero isn't routing when it rejoins the LAN.
 3. Move the ONT cable back to the 6Com media converter.
-4. Plug the DAC back into Sodola SFP+ 1.
+4. Plug the DAC back into Sodola port 5.
 5. Power-cycle the ONT if OPNsense doesn't get a WAN lease within 5 minutes (same MAC issue as step 5 above, in reverse).
 6. Run the checks in #11's cutover list: DHCP, DNS, internet from wired and Wi-Fi.
 
