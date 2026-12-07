@@ -27,6 +27,6 @@ These files live on GitHub, which you can't reach when the router is down. Keep 
 | --- | --- | --- |
 | OPNsense `config.xml` (encrypted) | NAS `archive` share, `opnsense/` | Plus one on the laptop, plus the local history inside OPNsense |
 | OMV OS disk backup (backup plugin) | NAS mergerfs pool, `omv-backup/` | Plus the latest one copied to the laptop |
-| Proxmox `vzdump` of the OPNsense VM | Proxmox backup storage (#5) | One |
+| Proxmox backup of the OPNsense VM | Proxmox Backup Server on the NAS ([decision 013](../decisions/013-proxmox-backup-server-on-nas.md)) | One, until off-site copies exist (#61) |
 
 A backup that only lives on the box it protects isn't a backup. The OMV backup sits on the NAS's own pool, so it survives an OS disk failure (the common case) but not losing the whole NAS. The laptop copy covers that.

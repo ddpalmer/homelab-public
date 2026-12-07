@@ -148,6 +148,23 @@ Without media, about 3–5 TB of the 24 TB pool. Keep the pool under about 80% f
 - **Gotchas:** a changing delegated prefix renumbers every VLAN; the eeros in bridge mode pass IPv6 through (verify); the storage VLAN stays IPv4-only
 - **Skills:** IPv6-only and dual-stack Kubernetes and cloud VPCs are increasingly common
 
+## GPS time server (stratum 1)
+
+**Goal:** show the network a good time. A GPS-disciplined clock on a Pi gives the house its own stratum-1 source that keeps working when the WAN is down. Logs, TLS certificates, Kerberos and monitoring all depend on correct clocks.
+
+**Baseline first** (in #32, not this idea): OPNsense serves NTP on each VLAN's `.1` from public servers, NTS-authenticated where possible (`time.cloudflare.com`; NTS needs the `os-chrony` plugin, **verify**). DHCP hands out `.1`, and a firewall redirect catches clients with hardcoded NTP servers.
+
+| Option | Hardware | Accuracy | Notes |
+| --- | --- | --- | --- |
+| **NTP with PPS** | The spare Pi 5, Adafruit Ultimate GPS HAT, active antenna | Microseconds | Cheap. gpsd + chrony with the PPS pin. Plenty for anything in the house |
+| **NTP and PTP grandmaster** | Pi 5, TimeHAT V4 (u-blox ZED-F9T plus an Intel i226 NIC for hardware timestamps), active antenna | Tens of nanoseconds (author's tests) | [Jeff Geerling's Time Pi](https://github.com/geerlingguy/time-pi), with an Ansible playbook for gpsd, chrony and ptp4l. Costs several times more (check prices). No device here needs PTP; it's the learning project |
+
+- **Where it fits:** OPNsense uses the Pi as its preferred source, with public servers as fallback. Clients keep pointing at `.1`, so nothing changes for them. The Pi sits on `mgmt` with a static address from `hosts.yaml`
+- **Antenna is the real constraint:** GPS needs a sky view. Test a window-mounted active antenna near the rack for a lock first; otherwise plan a roof or exterior mount, with a grounded surge protector on the coax
+- **The Pi 5 is in an Argon ONE case with a PCIe NVMe base.** A GPS HAT needs the GPIO header, and the TimeHAT also needs the PCIe connector the NVMe uses, so this likely means a different case and booting from SD or USB (**verify**)
+- **Config as code:** Raspberry Pi OS with cloud-init, then Ansible (Jeff's playbook as the starting point), like the other Pis
+- **PTP extras (if the TimeHAT):** the MS-01's X710 and I226-LM support hardware timestamping (**verify**), so `pve` could be a PTP client. Monitor offset and jitter in Grafana (#16)
+
 ## Outdoor Wi-Fi coverage (eero Outdoor 7)
 
 **Why:** AT&T cell signal is weak on the property, but Wi-Fi calling works well, so outdoor Wi-Fi gives phone coverage outside too (yard, driveway, between house and shop).

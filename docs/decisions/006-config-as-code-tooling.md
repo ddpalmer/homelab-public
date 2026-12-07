@@ -42,7 +42,7 @@ So: configure OMV in the GUI, record what matters in the docs (shares in [networ
 
 ### Proxmox details
 
-- **What's by hand vs code:** OpenTofu manages VM definitions; Ansible manages the host. vzdump jobs pick one owner when #5 is decided.
+- **What's by hand vs code:** OpenTofu manages VM definitions; Ansible manages the host. Backup jobs and the `pbs` storage belong to Ansible ([decision 013](013-proxmox-backup-server-on-nas.md)).
 - **Passthrough (verify):** attaching a raw PCI device by ID may need `root@pam` credentials. A Proxmox PCI resource mapping for the X710 should let a limited API token attach it instead.
 - **State:** remote, in an S3 bucket. See [OpenTofu state](#opentofu-state).
 - **Existing VMs** (`homeassistant`, then `opnsense`) come in with `import` blocks. The import is done when `tofu plan` shows no changes. That's a good first exercise: it teaches how the provider models a VM you already understand.
