@@ -1,6 +1,6 @@
 # 009 — IP addressing plan: a /24 per VLAN, fixed ranges, and a management switch
 
-**Status:** Accepted · 2026-12-03 · supersedes [008](008-netgear-access-switch-for-1g.md) (Netgear placement) · amends [007](007-proxmox-management-on-2g5.md) (storage VLAN addresses, `nic0` link speed) · seeds #12 · the migration order in Applying it is replaced by the parallel build in [010](010-rebuild-from-zero.md)
+**Status:** Accepted · 2026-12-03 · supersedes [008](008-netgear-access-switch-for-1g.md) (Netgear placement) · amends [007](007-proxmox-management-on-2g5.md) (storage VLAN addresses, `nic0` link speed) · seeds #12 · the migration order in Applying it is replaced by the parallel build in [010](010-rebuild-from-zero.md) · the GS305 management switch becomes a GS308 in [012](012-out-of-band-access.md) · Home Assistant gains a `lan` address and Win11 moves to .31 in [015](015-home-assistant-on-lan-and-iot.md)
 
 ## Context
 
@@ -63,11 +63,11 @@ VLAN 1 (the switch default) carries nothing in the final design.
 | NAS | .11 | .11 | .11 | | |
 | Secondary Pi-hole (Pi 3B+) | | .12 | | | |
 | Pi 4 monitoring (#16) | .13 | | | | |
-| Home Assistant VM | | | | | .30 |
-| Windows 11 VM | | | | .30 | |
+| Home Assistant VM | | | | .30 | .30 |
+| Windows 11 VM | | | | .31 | |
 | Printer | | | | .40 | |
 
-OPNsense also takes `.1` on `cameras`, `shop` and `lab`. The primary Pi-hole either shares the NAS's 10.20.20.11 (host networking) or takes 10.20.20.30 (macvlan); #9 decides. Clients then get DNS from 10.20.20.11 (or .30) and 10.20.20.12.
+OPNsense also takes `.1` on `cameras`, `shop` and `lab`. The primary Pi-hole shares the NAS's 10.20.20.11 through host networking ([decision 014](014-pihole-host-networking.md), #9). Clients get DNS from 10.20.20.11 and 10.20.20.12.
 
 ### NAS split: the Netgear becomes the management switch
 

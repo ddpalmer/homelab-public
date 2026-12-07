@@ -10,7 +10,7 @@ That made the NAS the one box that couldn't be rebuilt from the repo. I found we
 
 ## Decision
 
-- **Debian 13 netinst** on the Samsung 840 PRO, installed with a preseed file from `install/`.
+- **Debian 13 netinst** on a new M.2 NVMe SSD (the 840 PRO was retired 2026-12-06, #79), installed with a preseed file from `install/`.
 - **Ansible configures everything:** the network (`enp2s0` `mgmt`, `enp3s0` `servers`, `enp3s0.30` `storage`), mergerfs, SnapRAID, Samba, NFS, smartd, SSH hardening, and Docker Compose for the stacks in `services/`.
 - **Storage layout unchanged from 001:** each 8TB drive formatted on its own, three pooled with mergerfs, one SnapRAID parity, no ZFS or mdadm over USB.
 - **SnapRAID v14 or newer with its daemon** for scheduled sync, scrub and alerts, as [Perfect Media Server](https://perfectmediaserver.com/02-tech-stack/snapraid/) now recommends **(verify the version when pinning)**.

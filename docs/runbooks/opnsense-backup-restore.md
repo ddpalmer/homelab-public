@@ -32,7 +32,7 @@ The `config.xml` download is the one that matters most: it's small, works on any
 
 ### Proxmox `vzdump` of the VM
 
-1. In Proxmox: Datacenter → Backup → add a job for the OPNsense VM, mode **Snapshot**, to the backup storage from #5.
+1. In Proxmox: Datacenter → Backup → add a job for the OPNsense VM, mode **Snapshot**, to the `pbs` storage (Proxmox Backup Server on the NAS, [decision 013](../decisions/013-proxmox-backup-server-on-nas.md)). After the rebuild, Ansible defines this job.
 2. Run it once by hand after the cutover and check the job log for errors.
 
 **Passthrough caveat (verify):** a VM with a passed-through PCI device can't live-migrate or save RAM state. Disk backups with `vzdump` are expected to work, but Proxmox may refuse VM *snapshots* (`qm snapshot`) for this VM. Test both once and record what works here. If snapshots are refused, the `config.xml` download is your pre-change safety net.
@@ -59,7 +59,7 @@ Use the Proxmox console (VM → Console). The OPNsense console menu:
 
 ### C. Restore the whole VM from `vzdump`
 
-1. Proxmox → backup storage → select the latest OPNsense backup → **Restore**. Restoring over the existing VM ID replaces it.
+1. Proxmox → `pbs` storage → Backups → select the latest OPNsense backup → **Restore**. Restoring over the existing VM ID replaces it.
 2. Check that the PCI passthrough entry (`hostpci0`) still points at the X710 before starting the VM.
 3. Start it, then check from the console that `ixl0` and `ixl1` are present.
 4. If the backup is older than the last config change, follow up with D's step 4 using the newest `config.xml`.
@@ -86,6 +86,8 @@ Use the [eero fallback](eero-fallback.md) to get the house online, then keep wor
 ## Out-of-band access
 
 When OPNsense is down, nothing hands out DHCP and you may not be able to reach Proxmox or the switch. Prepare for that:
+
+- **Out-of-band controllers first** ([decision 012](../decisions/012-out-of-band-access.md)): from a device on `mgmt` (the recovery laptop on the management switch, or the Pi 4), Intel AMT at 10.20.10.40 gives the MS-01's console and power button through MeshCommander, and the JetKVM at 10.20.10.41 gives the NAS console. Both have static addresses, so they work without OPNsense. From outside the house they're reachable only while OPNsense is up (Tailscale, #56)
 
 - The Proxmox host has a static address (10.20.4.30) in `/etc/network/interfaces`, not DHCP, so it stays reachable when the router is down **(verify)**.
 - Plug the laptop into a Sodola RJ45 port (all four are in use: borrow port 2 from `pihole2`, or use the SM5310-T in a spare SFP+ port) and give it a static IP, for example 10.20.4.250/22 with no gateway. Then open `https://10.20.4.30:8006` for the Proxmox console.

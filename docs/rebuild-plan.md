@@ -7,11 +7,11 @@ The whole network is rebuilt with one short household outage, about 30–60 minu
 
 ## Scope and assumptions
 
-- **Rebuilt:** Proxmox on the MS-01, OPNsense, the Sodola and GS305 config, the NAS (disks included) and the Pis. The eeros go to bridge mode at the cutover.
+- **Rebuilt:** Proxmox on the MS-01, OPNsense, the Sodola config, the NAS (disks included) and the Pis. The eeros go to bridge mode at the cutover.
 - **Nothing needs saving** on Proxmox, the NAS or the Pis (confirmed 2026-12-03). Home Assistant was installed but never configured, and the Windows 11 VM is being rebuilt anyway (#27).
 - **Kept:** decisions 001 (mergerfs + SnapRAID), 005 (X710 passed through to OPNsense), 006 (Ansible + OpenTofu with S3 remote state), 007 (management on `nic0`, guests on VLAN-aware `vmbr1`, storage VLAN 30) and 009 (GS305 management switch, `10.20.<VLAN>.0/24`, the same last octet per host). `network/vlans.yaml` and `network/hosts.yaml` stay the source of truth.
 - **Changed:** the NAS runs plain Debian configured by Ansible instead of OMV (decision 011).
-- **Hardware is unchanged:** no managed RJ45 switch is coming, so the GS305 stays the unmanaged management switch on Sodola port 1.
+- **Hardware is nearly unchanged:** no managed RJ45 switch is coming, so an unmanaged Netgear stays the management switch on Sodola port 1. A GS308 replaces the GS305 for the out-of-band controllers (decision 012).
 - **IPv6** stays a later phase ([ideas](ideas.md#ipv6-dual-stack)).
 
 **End state:** OPNsense on the X710 (`ixl0` WAN from the 6Com, `ixl1` trunk to Sodola port 5) routes VLANs 10, 20, 40, 50, 60, 70 and 80. VLAN 30 is storage only and not routed. Proxmox management is 10.20.10.10 on `nic0`. The NAS is `.11` in `mgmt`, `servers` and `storage`. The Pi-holes sit on `servers`, and the eeros bridge Wi-Fi onto `lan` 50.
@@ -57,23 +57,23 @@ Each phase ends on a branch and a PR with the configs it produced.
 
 ### Phase 0: Prepare (no downtime)
 
-1. **X710 test first (#20)**, on the current Proxmox, because the return window is the only hard deadline: IOMMU groups, both ports at 10G, a sustained iperf3 run and temperatures. If it fails, return the card and fall back to the decision 002 bridge design before anything else moves. Check the return date on the Amazon order.
+1. **X710 test first (#20)**, on the current Proxmox, because the return window is the only hard deadline: IOMMU groups, both ports at 10G, a sustained iperf3 run and temperatures. If it fails, return the card and fall back to the decision 002 bridge design before anything else moves. **Done 2026-12-05:** burn-in passed (switch loopback, 9.38 Gbit/s each way, with and without full CPU load) and passthrough verified (a throwaway OPNsense 26.7 live VM saw `ixl0`/`ixl1` with link). The card is kept.
 2. **Save what code can't rebuild:** the eero reservations and settings (screenshots) and the Sodola config export.
-3. **Settle the decisions the build needs:** where Proxmox backups live (#5; Proxmox Backup Server on the NAS is the leading option, see Phase 7a), macvlan or host networking for Pi-hole (#9), and how Home Assistant discovers devices across VLANs (an mDNS repeater or a second NIC on `lan`, #12). Wi-Fi IoT isolation can wait.
+3. **Settle the decisions the build needs:** how Home Assistant discovers devices across VLANs: settled 2026-12-04 with a second NIC on `lan` ([decision 015](decisions/015-home-assistant-on-lan-and-iot.md)). Wi-Fi IoT isolation can wait.
 4. **Control node (#31):** Ansible and OpenTofu in WSL, the age key and `.sops.yaml`, the S3 state bucket bootstrapped (decision 006), and CI linting on PRs.
 5. **Write the code before touching hardware:** the install files (#54), the Proxmox host playbook (#33), OpenTofu for the OPNsense and Home Assistant VMs, the OPNsense playbook that generates interfaces, DHCP reservations and rules from `vlans.yaml` and `hosts.yaml` (#32), the NAS and Pi playbooks, and the Pi-hole Compose stack in `services/pihole/`. Run `tofu validate`, `ansible-lint`, `--syntax-check` and `proxmox-auto-install-assistant validate-answer`.
-6. **Media and parts:** USB sticks for the prepared Proxmox ISO, OPNsense, the Debian netinst and the Pi images; the NAS PSU (#14); a keyboard and monitor for the rack; a laptop that can take a static address.
+6. **Media and parts:** USB sticks for the prepared Proxmox ISO, OPNsense, the Debian netinst and the Pi images; the NAS PSU (#14, a Corsair RM750e, installed 2026-12-06); an M.2 NVMe SSD for the NAS OS (#79); a Shelly Plug US Gen4 for the NAS's power (decision 012); a keyboard and monitor for the rack (a fallback once the out-of-band controllers work); a laptop that can take a static address. The out-of-band parts: a JetKVM (arrived 2026-12-07) with a USB power/data splitter, an HDMI dummy plug (a 4-pack arrived 2026-12-07), and the GS308 from the spares, already in place (#63, decision 012).
 
 **Gate:** the X710 passes, the eero and Sodola settings are saved, and the code passes lint.
 
 ### Phase 1: Switch and cabling (no downtime)
 
-1. From a laptop on the GS305 (10.20.10.250/24), back up and then factory-reset the Sodola. Set its password, its management IP 10.20.10.2 on VLAN 10, and the time zone America/New_York.
+1. Plug MS-01 `nic1` into GS308 port 5 and the JetKVM into port 6 (the GS308 replaced the GS305 on 2026-12-04) ([port map](network-plan.md#management-switch-port-map)). From a laptop on it (10.20.10.250/24), back up and then factory-reset the Sodola. Set its password, its management IP 10.20.10.2 on VLAN 10, and the time zone America/New_York.
 2. Create VLANs 10, 20, 30, 40, 50, 60, 70, 80 and staging 99. Ports:
 
     | Port | Final config | Device |
     | --- | --- | --- |
-    | 1 | 10 untagged | GS305 management switch |
+    | 1 | 10 untagged | GS308 management switch |
     | 2 | 20 untagged | Pi 3B+ |
     | 3 | 50 untagged | eero #1, after the cutover |
     | 4 | 20 untagged + 30 tagged | NAS TX401 |
@@ -82,7 +82,7 @@ Each phase ends on a branch and a PR with the configs it produced.
     | 7 | Trunk: 20/40/50/60/70/80 tagged + 30 tagged | MS-01 `nic2` (`vmbr1`) |
     | 8 | 99 untagged, until the cutover | OPNsense WAN `ixl0` |
 
-3. **Change the switch's management VLAN last, from a port already untagged in VLAN 10** (port 1, through the GS305). This is the one lockout risk.
+3. **Change the switch's management VLAN last, from a port already untagged in VLAN 10** (port 1, through the GS308). This is the one lockout risk.
 4. Until a host is rebuilt, leave its port on VLAN 99 so it keeps working on the eero.
 5. Export the switch config into the repo (no secrets) and update the port map in [network-plan.md](network-plan.md#sodola-port-map).
 
@@ -90,35 +90,37 @@ Each phase ends on a branch and a PR with the configs it produced.
 
 ### Phase 2: Proxmox host (no household downtime)
 
-1. Unattended Proxmox VE install from the prepared ISO, with `nic0` as the management NIC at 10.20.10.10/24 and gateway 10.20.10.1 (not routing yet; that's fine).
-2. Ansible (#33): repos, updates, `/etc/network/interfaces` from `ansible/playbooks/files/pve/` (VLAN-aware `vmbr1` on `nic2`, `vmbr1.30` at 10.20.30.10), IOMMU kernel options, the `pveproxy` and sshd binds, SSH keys, a limited API token, and a PCI resource mapping for the X710 so OpenTofu doesn't need `root@pam` **(verify)**.
-3. Flip Sodola port 7 to its final trunk.
+1. **Intel AMT first** (decision 012), with the other BIOS settings: in MEBx set a strong password, static 10.20.10.40/24 with gateway 10.20.10.1, and the user-consent setting. Fit the HDMI dummy plug. From the laptop, MeshCommander should power-cycle the box and show the BIOS over KVM. Check the ME firmware version against Intel's advisories.
+2. Unattended Proxmox VE install from the prepared ISO, watched over AMT KVM, with `nic0` as the management NIC at 10.20.10.10/24 and gateway 10.20.10.1 (not routing yet; that's fine).
+3. Ansible (#33): repos, updates, `/etc/network/interfaces` from `ansible/playbooks/files/pve/` (VLAN-aware `vmbr1` on `nic2`, `vmbr1.30` at 10.20.30.10), IOMMU kernel options, the `pveproxy` and sshd binds, SSH keys, a limited API token, and a PCI resource mapping for the X710 so OpenTofu doesn't need `root@pam` **(verify)**.
+4. Flip Sodola port 7 to its final trunk.
 
-**Verify:** the UI answers only on <https://10.20.10.10:8006> (`ss -tlnp`); `ip -br link` shows `nic0` and `nic2` up; the X710 functions are in their own IOMMU group. **Rollback:** reinstall; nothing depends on it yet.
+**Verify:** AMT answers on <https://10.20.10.40:16993> and the OS doesn't use `nic1`; the UI answers only on <https://10.20.10.10:8006> (`ss -tlnp`); `ip -br link` shows `nic0` and `nic2` up; the X710 functions are in their own IOMMU group. **Rollback:** reinstall; nothing depends on it yet.
 
 ### Phase 3: OPNsense behind the eero (no downtime)
 
 1. `tofu apply` creates the OPNsense VM: the X710 passed through by the resource mapping, vCPUs pinned to P-cores, first in the boot order.
 2. Console: `ixl0` = WAN (DHCP from the eero on VLAN 99), `ixl1` = LAN parent, root password. **Untick "Block private networks" on WAN while staging**, or the eero's 10.20.4.x upstream is blocked. Re-tick it at the cutover.
 3. Create the `ansible` API user and key (sops), then run the playbook: VLAN interfaces on `ixl1`, Kea DHCP and the reservations from `hosts.yaml`, default-deny inter-VLAN rules with the allows from decision 009, outbound NAT on `mgmt`, NTP, and `os-git-backup`. OPNsense's Unbound answers DNS for now.
-4. `tofu apply` the Home Assistant VM on `vmbr1`, tag 60, from the official HA OS image. Leave onboarding until after the cutover, when it can see the Wi-Fi devices.
+4. `tofu apply` the Home Assistant VM on `vmbr1` from the official HA OS image, with two NICs: tag 50 (`lan`, primary) and tag 60 (`iot`) ([decision 015](decisions/015-home-assistant-on-lan-and-iot.md)). Leave onboarding until after the cutover, when it can see the Wi-Fi devices.
 
 **Verify:** a laptop on each VLAN's access port (or a tagged test VM) gets the right lease or static address, reaches the internet, and is blocked where the rules say. The Sodola clock syncs to 10.20.10.1. **Rollback:** `tofu destroy` and apply again; the eero is untouched.
 
 ### Phase 4: NAS (NAS down about a day)
 
-1. Swap the PSU (#14) while the case is open. Set AC Recovery = Power On.
-2. Debian netinst with the repo's preseed on the 840 PRO. `enp2s0` = 10.20.10.11 (SSH only, no gateway); `enp3s0` = 10.20.20.11 with the default gateway; `enp3s0.30` = 10.20.30.11. Flip Sodola port 4 to final.
-3. Ansible (decision 011, #55): wipe the four 8TB disks, then build mergerfs (`epmfs`, 50G minimum free) and SnapRAID (3 data + 1 parity); the SanDisk 1TB as the fast volume; the Proxmox backup target per #5.
-4. Shares (#4): SMB `win11-backups`, `archive` and active docs; NFS `proxmox-backups` restricted to 10.20.30.10. Add the storage to Proxmox by 10.20.30.11.
-5. Run the first `snapraid sync`. Schedule sync and scrub, SMART alerts (#7), hardening (#6), SSH keys and Compose, all through Ansible.
+1. The PSU swap (#14) and a new CR2032 CMOS battery were done early, on 2026-12-06. Power control is a Shelly smart plug, not the JetKVM ATX board (decision 012). BIOS settings were re-set by hand the same day and recorded in private BIOS notes (AC Recovery = Power On, which the smart plug relies on; Deep Sleep Control off); re-check them after the BIOS update.
+2. Set up the JetKVM (decision 012): static 10.20.10.41/24, local password, cloud relay off, latest firmware. Mount the Debian netinst ISO as virtual media for the next step.
+3. Debian netinst with the repo's preseed on the new OS SSD (#79), booted from the JetKVM's virtual media. `enp2s0` = 10.20.10.11 (SSH only, no gateway); `enp3s0` = 10.20.20.11 with the default gateway; `enp3s0.30` = 10.20.30.11. Flip Sodola port 4 to final.
+4. Ansible (decision 011, #55): wipe the four 8TB disks, then build mergerfs (`epmfs`, 50G minimum free) and SnapRAID (3 data + 1 parity); the SanDisk 1TB as the fast volume; the Proxmox Backup Server datastore on one 8TB data disk, outside the mergerfs path ([decision 013](decisions/013-proxmox-backup-server-on-nas.md)).
+5. Shares (#4): SMB `win11-backups`, `archive` and active docs. Proxmox backups need no share: they go to PBS in Phase 7a.
+6. Run the first `snapraid sync`. Schedule sync and scrub, SMART alerts (#7), hardening (#6), SSH keys and Compose, all through Ansible.
 
 **Verify:** iperf3 at about 9.4 Gbit/s over VLAN 30 (#2); `ip route get 10.20.30.11` on the Proxmox host shows `vmbr1.30`; a test file written over SMB reads back; `snapraid check` passes. **Rollback:** reinstall; there's no data to lose yet.
 
 ### Phase 5: DNS (no downtime)
 
-1. Primary Pi-hole on the NAS from `services/pihole/` (#9), on 10.20.20.11 or .30 depending on the macvlan choice.
-2. Pi 3B+ (#10): move the WD Blue M.2 onto its shield, flash Raspberry Pi OS with cloud-init files from the repo, then Ansible: 10.20.20.12, Pi-hole and nebula-sync. Flip Sodola port 2 to VLAN 20.
+1. Primary Pi-hole on the NAS from `services/pihole/` (#9) with host networking on 10.20.20.11: DNS on `enp3s0` only, the UI on `mgmt` ([decision 014](decisions/014-pihole-host-networking.md)).
+2. Pi 3B+ (#10): the WD Blue M.2 is already on its shield (moved from the NAS by 2026-12-07); flash Raspberry Pi OS with cloud-init files from the repo, then Ansible: 10.20.20.12, Pi-hole and nebula-sync. Flip Sodola port 2 to VLAN 20.
 3. Point OPNsense DHCP's DNS servers at both Pi-holes. The Pi-holes forward to OPNsense's Unbound as a recursive resolver (this replaces a separate Unbound service in #21).
 
 **Verify:** every VLAN resolves through both Pi-holes; with one stopped, resolution still works. **Rollback:** point DHCP back at OPNsense's Unbound.
@@ -130,7 +132,7 @@ Pick an evening, tell the house, and have the eero app working over cellular.
 1. Move the ONT cable from the eero WAN port to the 6Com. Move the 6Com's DAC from Sodola port 6 to `ixl0` (the DAC that was on port 8 comes out).
 2. In OPNsense, re-tick "Block private networks" on WAN. Expect a public DHCP lease. If none arrives within 5 minutes, power-cycle the ONT, which may hold the eero's lease **(verify)**.
 3. In the eero app, set DHCP & NAT to Bridge. Patch eero #1's 10G port to Sodola port 3 (VLAN 50). eero #2 stays on wireless mesh until #18.
-4. Clients renew into 10.20.50.0/24. Put Home Assistant's discovery path in place.
+4. Clients renew into 10.20.50.0/24. Onboard Home Assistant at <http://homeassistant:8123>, set its `iot` NIC to 10.20.60.30/24 with no gateway, and check that Wi-Fi devices show up as discovered (decision 015).
 5. Delete VLAN 99 from the switch.
 
 **Verify:** a phone on Wi-Fi gets a `lan` address; a wired speed test comes close to 7 Gbps; DNS goes through the Pi-holes; iperf3 across OPNsense with and without P-core pinning; the OPNsense config is backed up to the NAS. **Rollback:** the [eero fallback runbook](runbooks/eero-fallback.md) (about 10 minutes): ONT back into the eero, router mode, unplug port 5. Wi-Fi comes back; wired VLANs keep working locally without internet. The runbook needs that VLAN-era note before the cutover.
@@ -143,7 +145,7 @@ Phases 0–6 already cover the foundations: everything rebuilt from Git, a decis
 
 | Step | Work | Runs on | Why |
 | --- | --- | --- | --- |
-| 7a | Proxmox Backup Server on the NAS (#5), NUT (#13), Uptime Kuma (#16 stage 1), Tailscale subnet router (#56) | NAS, Pi 4 | The safety net before experimenting. PBS installs on plain Debian **(verify on Debian 13)** |
+| 7a | Proxmox Backup Server on the NAS ([decision 013](decisions/013-proxmox-backup-server-on-nas.md), #68): datastore, prune, verify and backup jobs, the `pbs` storage on Proxmox at 10.20.30.11, NUT (#13), Uptime Kuma (#16 stage 1), Tailscale subnet router (#56) | NAS, Pi 4 | The safety net before experimenting. PBS 4 is built on Debian 13, the NAS's OS |
 | 7b | Talos cluster (#19): Cilium, Gateway API, cert-manager, external-dns to Pi-hole, Argo CD, NFS CSI to the NAS | Proxmox VMs, VLAN 80 | CKA practice, and the platform new services land on |
 | 7c (#57) | Real TLS: a domain in Route 53, DNS-01 certificates from Let's Encrypt, split DNS on the Pi-holes (`*.lab.<domain>`) | cert-manager; Caddy or Traefik for UIs outside the cluster | No more self-signed warnings |
 | 7d (#58) | PR-driven infrastructure: a self-hosted runner, `tofu plan` on PRs and apply on merge, OIDC to AWS; Packer templates; Renovate; gitleaks, Trivy and Checkov in CI | LXC on Proxmox, GitHub Actions | Closes the loop: every infrastructure change is reviewed and applied from a PR ([ideas](ideas.md#cicd-and-devops-learning-projects) CI/CD #2–5) |
@@ -170,7 +172,5 @@ After Phase 7a, drill the recovery runbooks once: a fresh install plus the playb
 
 ## Still to settle
 
-- Where Proxmox backups live (#5) and macvlan or host networking for Pi-hole (#9), before Phases 4 and 5.
-- How Home Assistant discovers Wi-Fi devices across VLANs (#12), before Phase 6.
 - The ISP's DHCP behavior with a new WAN MAC **(verify)**.
 - Turn later Phase 7 work into issues as each step starts. The cutover is tracked in #11, which absorbed #12.

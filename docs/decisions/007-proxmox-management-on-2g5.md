@@ -1,6 +1,6 @@
 # 007 — Proxmox management on the 2.5GbE port, guests and storage on the onboard SFP+
 
-**Status:** Accepted · 2026-12-02 · amends the host networking in [005](005-opnsense-dedicated-x710.md). Addresses and the `nic0` link speed amended by [009](009-ip-addressing-plan.md). The live migration in Applying it is replaced by a reinstall in [010](010-rebuild-from-zero.md)
+**Status:** Accepted · 2026-12-02 · amends the host networking in [005](005-opnsense-dedicated-x710.md). Addresses and the `nic0` link speed amended by [009](009-ip-addressing-plan.md). The live migration in Applying it is replaced by a reinstall in [010](010-rebuild-from-zero.md). The `nic1` choice is reversed by [012](012-out-of-band-access.md) (AMT on the management switch)
 
 ## Context
 
@@ -19,7 +19,7 @@ The two 2.5GbE ports are not the same chip:
 - **`vmbr1` = guests** on `nic2` (onboard X710 SFP+ 1, 10G) → Sodola port 7. VLAN-aware, no host IP on the untagged LAN.
 - **`vmbr1.30` = storage VLAN 30**, 10.20.30.0/24, on the same 10G link. The host is 10.20.30.10 and the NAS is 10.20.30.11 (`enp3s0.30` on its TX401, #2; numbers from [decision 009](009-ip-addressing-plan.md)). No gateway: nothing routes in or out, and OPNsense isn't involved. Proxmox storage (NFS/SMB, vzdump) points at 10.20.30.11, so host ↔ NAS traffic stays at 10G.
 - **The web UI and SSH listen only on the management IP**: `LISTEN_IP` in `/etc/default/pveproxy` and `ListenAddress` in an sshd drop-in. Both files are checked in next to the interfaces file.
-- `nic1` (I226-LM) stays unused. Keeping vPro/AMT off a network port avoids a second, rarely patched management stack on the LAN.
+- `nic1` (I226-LM) stays unused. Keeping vPro/AMT off a network port avoids a second, rarely patched management stack on the LAN. *Reversed by [012](012-out-of-band-access.md): AMT goes on `mgmt`, firewalled to admin devices.*
 - `nic3` stays spare. If it's ever used, bond it with `nic2` rather than adding it to `vmbr1` as a second bridge port.
 - The add-in X710 (01:00.x) stays out of `/etc/network/interfaces` and is passed through to OPNsense by PCI address (decision 005).
 

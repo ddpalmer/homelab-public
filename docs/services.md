@@ -12,15 +12,17 @@ Read VMIDs and sizing with `qm list` and `qm config <vmid>` on the host.
 
 | VMID | Name | OS | Role | Status | vCPU / RAM / Disk | IP | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 102 | `homeassistant` | Home Assistant OS | Home automation | Running | TODO / 4 GiB / 32 GiB | 10.20.4.45 | On `vmbr0` today; moves to the guest bridge `vmbr1` with [decision 007](decisions/007-proxmox-management-on-2g5.md). Moves to the IoT VLAN once #12 lands |
-| 101 | `Win11` | Windows 11 | Shared desktop for the finance app | Built, stopped (partly configured, no boot disk) | TODO / 16 GiB / none | None yet | Being rebuilt from scratch on Windows 11 Pro (#27). App data stays inside the VM, never opened over a share; finance-app auto-backups go to an SMB share on the NAS (#4) |
+| — | `homeassistant` | Home Assistant OS | Home automation | Planned | 4 GiB / 32 GiB (old VM 102) | 10.20.50.30, 10.20.60.30 | The old VM 102 (never configured) was deleted 2026-12-04. OpenTofu recreates it on `vmbr1` with NICs on `lan` and `iot` in rebuild Phase 3 ([decision 015](decisions/015-home-assistant-on-lan-and-iot.md)) |
+| — | `Win11` | Windows 11 | Shared desktop for the finance app | Planned | 16 GiB (old VM 101) | None yet | The old VM 101 was deleted 2026-12-04. Rebuilt from scratch on Windows 11 Pro (#27). App data stays inside the VM, never opened over a share; finance-app auto-backups go to an SMB share on the NAS (#4) |
 | — | `opnsense` | OPNsense | Router / firewall, DHCP | Planned | — | Decided in #11 | X710-DA2 passed through (`ixl0` WAN, `ixl1` LAN). Goes live at the cutover (#11). Consider pinning to P-cores |
 
-Nothing else is on Proxmox yet (`qm list`, 2026-11-30).
+No VMs are on Proxmox now: Win11 (101) and Home Assistant (102) were deleted on 2026-12-04, ahead of the rebuild.
 
-**Backups:** vzdump target not decided yet (#5).
+**Backups:** none yet. VM backups go to Proxmox Backup Server on the NAS once it's built in rebuild Phase 7a ([decision 013](decisions/013-proxmox-backup-server-on-nas.md)).
 
 ## OpenMediaVault on `nas` (Dell XPS 8910)
+
+**Offline since 2026-12-04**, waiting for its rebuild as plain Debian + Ansible (rebuild Phase 4, decision 011). The table shows its last running state. Nothing on it needed saving.
 
 | Service | Status | Notes |
 | --- | --- | --- |
