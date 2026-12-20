@@ -81,7 +81,7 @@ Restore the image onto the same disk (C, skip step 1).
 
 Slower, but the data is safe.
 
-1. Install the same OMV version on the new disk, then omv-extras and the plugins from [network-plan.md §3](../network-plan.md#3-storage--xps-8910-running-openmediavault).
+1. Install the same OMV version on the new disk, then omv-extras and the plugins from [network-plan.md §3](../network-plan.md#3-storage--xps-8910-nas).
 2. Plug in the JBOD. Storage → File Systems → **mount** each existing filesystem (don't create or format anything). Use `lsblk.txt` to match disks.
 3. Recreate the mergerfs pool with the same branches and policy (`epmfs`/`mfs`, 50G minimum free).
 4. Recreate SnapRAID with the same data/parity/content assignments from `snapraid.conf.txt`. Then `snapraid diff` before any `sync`, as in C step 9.

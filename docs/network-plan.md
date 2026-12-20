@@ -95,23 +95,38 @@ flowchart LR
 
 ### MS-01 interfaces (`pve`)
 
-Mapped from `ls -l /sys/class/net/*/device` and `ip link` on 2026-12-02. Proxmox pins the onboard NICs to `nic0`–`nic3`; the add-in card keeps its kernel names. Target config: `ansible/playbooks/files/pve/` (`interfaces`, plus the `pveproxy` and sshd binds; decision 007). BIOS and AMT settings are kept private.
+Mapped from `ls -l /sys/class/net/*/device` and `ip link` on 2026-12-02. The unattended install gives every port a fixed name by MAC (`answer.toml`). Until then the last three keep their kernel names: `enp1s0f0np0`, `enp1s0f1np1` and `wlp92s0`. Target config: `ansible/playbooks/templates/pve/` (`interfaces.j2`, plus the `pveproxy` and sshd binds; decision 007). BIOS and AMT settings are kept private.
 
 | Interface | PCI | Hardware | MAC | Role | Sodola port |
 | --- | --- | --- | --- | --- | --- |
-| `nic0` | 58:00.0 | I226-V 2.5GbE (right RJ45) | (MAC kept private) | `vmbr0`, management | 1, via the management switch (decision 009) |
-| `nic1` | 5b:00.0 | I226-LM 2.5GbE (left RJ45, vPro) | (MAC kept private) | Not in Linux; Intel AMT at 10.20.10.40 (decision 012) | 1, via the management switch |
-| `nic2` | 03:00.0 | Onboard X710, SFP+ 1 | (MAC kept private) | `vmbr1` guests + `vmbr1.30` storage VLAN | 7 |
-| `nic3` | 03:00.1 | Onboard X710, SFP+ 2 | (MAC kept private) | Spare (bond with `nic2` if used) | — |
-| `enp1s0f0np0` | 01:00.0 | X710-DA2 port 0 | (MAC kept private) | OPNsense `ixl0` (WAN), passthrough | 5 or 8 today (see port map) |
-| `enp1s0f1np1` | 01:00.1 | X710-DA2 port 1 | (MAC kept private) | OPNsense `ixl1` (LAN), passthrough | 5 or 8 today |
-| `wlp92s0` | 5c:00.0 | Onboard Wi-Fi | (MAC kept private) | Unused | — |
+| `nic0` | 58:00.0 | I226-V 2.5GbE (right RJ45, next to USB4) | (MAC kept private) | `vmbr0`, management | 1, via the management switch (decision 009) |
+| `nic1` | 5b:00.0 | I226-LM 2.5GbE (left RJ45, next to the SFP+ ports, vPro) | (MAC kept private) | Not in Linux; Intel AMT at 10.20.10.40 (decision 012) | 1, via the management switch |
+| `nic2` | 03:00.0 | Onboard X710, SFP+ 1 (left, at the case edge) | (MAC kept private) | `vmbr1` guests + `vmbr1.30` storage VLAN | 7 |
+| `nic3` | 03:00.1 | Onboard X710, SFP+ 2 (right) | (MAC kept private) | Spare (bond with `nic2` if used) | — |
+| `x710p0` | 01:00.0 | X710-DA2, right port (**stamped P1**) | (MAC kept private) | OPNsense `ixl0` (WAN), passthrough | 8 until the cutover, then the 6Com |
+| `x710p1` | 01:00.1 | X710-DA2, left port (**stamped P0**) | (MAC kept private) | OPNsense `ixl1` (LAN), passthrough | 5 |
+| `wifi0` | 5c:00.0 | Onboard Wi-Fi | (MAC kept private) | Unused | — |
 
 - **Pending change:** today `vmbr0` (host IP) is still on `nic2`, and `nic0` only has link because it was brought up by hand. Moving to the target config, steps and rollback: decision 007.
 - **A port with no `auto` bridge stays admin-down.** Linux leaves an interface down until something configures it, so the switch shows no link light. `ip link set <if> up` is a quick test but doesn't survive a reboot; the interfaces file makes it permanent.
 - **VFIO modules** load at boot from `/etc/modules-load.d/vfio.conf` (set by hand 2026-12-04; repo copy in `ansible/playbooks/files/pve/` for #33).
 - **Passthrough by address, not ID.** The onboard and add-in X710s share PCI ID 8086:1572 (`lspci -nn`, 2026-12-04), so a `vfio-pci ids=` line would grab both. Pass 01:00.0 with All Functions in the VM's hardware tab instead (#20).
-- **Which X710 port is which:** `ethtool -p enp1s0f0np0 10` blinks port 0's LED for 10 seconds (identify mode; verify the `i40e` driver supports it on this card). FreeBSD numbers `ixl` ports in PCI function order, so 01:00.0 should be `ixl0`.
+- **The numbers stamped on the X710-DA2 are the reverse of Linux's.** Looking at the back with the card above the onboard ports, the left port is stamped P0 but is `01:00.1`. Found 2026-12-19 by unplugging Sodola port 5 and reading `/sys/class/net/*/carrier`. FreeBSD numbers `ixl` ports in PCI function order, so 01:00.0 should be `ixl0`: confirm by MAC when OPNsense is installed.
+
+### MS-01 drives (`pve`)
+
+Decided 2026-12-19 (#54). Slots are numbered from the M.2/U.2 switch towards the Wi-Fi card.
+
+| Slot | Speed | Drive | Use |
+| --- | --- | --- | --- |
+| 1, next to the M.2/U.2 switch | PCIe 4.0 x4 | Samsung 990 PRO 2TB | `vmpool` |
+| 2, middle | PCIe 3.0 x4 | Samsung 990 PRO 2TB | `vmpool` |
+| 3, next to the Wi-Fi card | PCIe 3.0 x2 | WD PC SN520 512GB | Proxmox, ISOs and images (ext4, storage `local`) |
+
+- **`vmpool` is a ZFS mirror** (about 2 TB usable) for VM disks, set up by Ansible. One 990 PRO can fail without losing a VM, the router included. It isn't a backup.
+- **Proxmox on its own drive** means a reinstall doesn't erase the VM disks. The SN520 is from 2019 and has no mirror: if it fails, reinstall on a replacement. It's an x2 drive, so the slowest slot costs it nothing.
+- **The switch must be on M.2 before a drive goes in slot 1.** The board's label warns that the U.2 setting can damage an M.2 drive.
+- **Checked 2026-12-19** on the old install: slot 1 (PCI `02:00.0`) links at Gen4 x4, slot 2 (`59:00.0`) at Gen3 x4, slot 3 (`5a:00.0`) at Gen3 x2. The network cards kept their PCI addresses. Each drive has a heatsink, and they clear the 140 mm fan.
 
 ## 3. Storage — XPS 8910 NAS
 
@@ -190,13 +205,13 @@ Installed and patched 2026-12-02. Ports 1–4 are RJ45 (10GBASE-T), 5–12 are S
 | 2 | RJ45 | Pi 3B+ `pihole2` | Generic Cat5 (fine: the Pi tops out near 300 Mbps) | Same, `servers` VLAN 20 untagged |
 | 3 | RJ45 | Free (the NAS onboard 1GbE moved to the GS305 on 2026-12-03) | — | eero #1, on one of its 10G ports, `lan` VLAN 50 untagged |
 | 4 | RJ45 | NAS TX401 (`enp3s0`), link up but not configured | Generic Cat6a | Same. VLAN 1 untagged + storage VLAN 30 tagged; `servers` VLAN 20 untagged after #12 |
-| 5 | SFP+ | MS-01 X710-DA2 port (0 or 1, not yet identified) | 10Gtek DAC | OPNsense LAN `ixl1` |
+| 5 | SFP+ | MS-01 X710-DA2 port `01:00.1` (left port, stamped P0) | 10Gtek DAC | OPNsense LAN `ixl1` |
 | 6 | SFP+ | 6Com media converter → eero #1 LAN port (eero WAN port → ONT) | 10Gtek DAC | Free: the 6Com moves to the X710 WAN port → shop BiDi later (#15) |
 | 7 | SFP+ | MS-01 onboard SFP+ 1 (`nic2`), `vmbr0` today, `vmbr1` guests after decision 007 | 10Gtek DAC | Same. VLAN 1 untagged + storage VLAN 30 tagged |
-| 8 | SFP+ | MS-01 X710-DA2 port (the other one) | 10Gtek DAC | Free: this DAC is replaced by the 6Com's link to `ixl0` |
+| 8 | SFP+ | MS-01 X710-DA2 port `01:00.0` (right port, stamped P1) | 10Gtek DAC | Free: this DAC is replaced by the 6Com's link to `ixl0` |
 | 9–12 | SFP+ | Spare | — | SM5310-T for another RJ45 device, camera PoE switch uplink |
 
-- Ports 5 and 8 show link only once the X710 ports are up (on the host for testing, or in OPNsense after passthrough). Pick `ixl1` (01:00.1) for port 5 so the LAN cable doesn't move at the cutover.
+- Ports 5 and 8 show link only once the X710 ports are up (on the host for testing, or in OPNsense after passthrough). Port 5 is on the LAN port (`01:00.1`), so that cable doesn't move at the cutover. Checked 2026-12-19, when `pve` went back in the rack.
 - **RJ45 budget (decision 009):** an unmanaged Netgear on port 1 is the management switch (MS-01 `nic0` and AMT, NAS onboard 1GbE and JetKVM, Pi 4; a GS308 since 2026-12-04, decision 012), which frees port 3 for eero #1. Everything on it is a management interface, so an unmanaged switch is fine there. This replaces decision 008's access switch on port 2. eero #2's house run (#18) still needs another port: the SM5310-T in an SFP+ port (10G over Cat6a ≤30 m).
 
 #### Sodola management
@@ -225,10 +240,10 @@ Netgear GS308 (unmanaged, 8× 1GbE), swapped in from the spares 2026-12-04 to ma
 | --- | --- | --- |
 | 1 | MS-01 `nic0` (I226-V, `vmbr0`), links at 1G | 10.20.10.10 |
 | 2 | NAS onboard 1GbE (`enp2s0`, holds 10.20.4.32 today) | 10.20.10.11 |
-| 3 | Free | Pi 4 monitoring (#16), 10.20.10.13 |
+| 3 | JetKVM on the NAS (since 2026-12-08; 10.20.4.39 from the eero for now) | 10.20.10.41 |
 | 4 | Free | Recovery laptop (static 10.20.10.250) |
-| 5 | Free | MS-01 `nic1` (I226-LM), Intel AMT, 10.20.10.40 |
-| 6 | Free | JetKVM on the NAS, 10.20.10.41 |
+| 5 | MS-01 `nic1` (I226-LM), Intel AMT (cabled 2026-12-19) | 10.20.10.40 |
+| 6 | Free | Pi 4 monitoring (#16), 10.20.10.13 |
 | 7 | Free | Free |
 | 8 | Uplink to Sodola port 1 | Same |
 
@@ -298,14 +313,7 @@ Netgear GS308 (unmanaged, 8× 1GbE), swapped in from the spares 2026-12-04 to ma
 - [x] Replaced the NAS PSU with a Corsair RM750e and the CMOS battery (2026-12-06, #14)
 - [ ] NAS offline since 2026-12-04, waiting for its rebuild (Phase 4). Then the [rebuild plan](rebuild-plan.md) takes over: NAS on its TX401 (#2), Proxmox management on `nic0` (decision 007), OPNsense cutover (#11)
 
-Remaining work is tracked as GitHub issues, grouped by milestone. The [rebuild plan](rebuild-plan.md) sets the order:
-
-| Phase | Issues |
-| ------- | -------- |
-| 1: NAS online at 10G | ~~#1 order NIC + Cat6a~~ · #2 install 10G NIC · #3 writecache · #4 NAS shares with Ansible · ~~#5 backup target decision~~ · #6 NAS hardening · #7 SnapRAID schedule + SMART · #8 Veeam on laptops |
-| 2: Router and services | #17 install switch · #20 install + test X710 · #18 eero #2 cable run · #9 Compose + Pi-hole · #10 secondary Pi-hole on Pi 3B+ · #16 monitoring on Pi 4 · #11 OPNsense cutover with VLANs (absorbs #12) · #13 NUT · #14 replace NAS PSU |
-| 3: Shop | #15 shop fiber link |
-| Rebuild and platform ([rebuild plan](rebuild-plan.md)) | #54 install files · #55 NAS on Debian + Ansible · #68 Proxmox Backup Server · #56 Tailscale · #57 real TLS · #58 PR-driven infrastructure · #59 SSO + secrets · #60 CKS security tooling · #61 off-site backups |
+Remaining work is tracked as GitHub issues, labeled `phase-0` to `phase-7` by the [rebuild plan](rebuild-plan.md)'s phases. The pinned Build map issue lists what's ready to work on, what's blocked and on what, with a dependency chart; it's rebuilt automatically, so this page doesn't repeat it.
 
 ## 7. Future projects
 

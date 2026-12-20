@@ -43,9 +43,9 @@ So: configure OMV in the GUI, record what matters in the docs (shares in [networ
 ### Proxmox details
 
 - **What's by hand vs code:** OpenTofu manages VM definitions; Ansible manages the host. Backup jobs and the `pbs` storage belong to Ansible ([decision 013](013-proxmox-backup-server-on-nas.md)).
-- **Passthrough (verify):** attaching a raw PCI device by ID may need `root@pam` credentials. A Proxmox PCI resource mapping for the X710 should let a limited API token attach it instead.
+- **What a limited token can't do** (checked 2026-12-19 against the Proxmox source and the provider docs): attach a PCI device without a resource mapping, or set CPU affinity. Both need `root@pam`. So Ansible creates the X710 mapping and pins OPNsense to the P-cores, and OpenTofu attaches the mapping and ignores affinity.
 - **State:** remote, in an S3 bucket. See [OpenTofu state](#opentofu-state).
-- **Existing VMs** (`homeassistant`, then `opnsense`) come in with `import` blocks. The import is done when `tofu plan` shows no changes. That's a good first exercise: it teaches how the provider models a VM you already understand.
+- **Existing VMs:** none to import. The old ones were deleted 2026-12-04, and the rebuild creates every VM from code ([decision 010](010-rebuild-from-zero.md)).
 
 ### OpenTofu state
 
@@ -53,9 +53,9 @@ Remote state from the start, with the `s3` backend on a bucket in AWS (amended 2
 
 - **Bucket:** versioning on (a bad apply or a corrupted state can be rolled back to an older version), public access blocked, a lifecycle rule that expires old versions after ~90 days. Cost is pennies a month
 - **Locking:** S3-native lock file (`use_lockfile = true`, OpenTofu 1.10+, verify), so no DynamoDB table
-- **Encryption:** OpenTofu's client-side state encryption with a passphrase key (`pbkdf2`), so AWS only ever stores ciphertext. The passphrase lives in the password manager and reaches `tofu` through the `TF_ENCRYPTION` environment variable or a sops-encrypted file. Losing it means re-importing every resource, so back it up like the age key
-- **Credentials:** a dedicated IAM user or SSO profile limited to that one bucket, configured as an AWS profile in WSL. Never in the repo
-- **Bootstrap:** the bucket can't hold its own state. Create it once in a separate tiny config (`terraform/bootstrap/`) with local state, or by hand, and write down which
+- **Encryption:** OpenTofu's client-side state encryption with a passphrase key (`pbkdf2`), so AWS only ever stores ciphertext. The passphrase lives in the password manager and reaches `tofu` as the `state_passphrase` variable (`TF_VAR_state_passphrase`, typed with `read -s`), which the encryption block references (settled 2026-12-07). Losing it means re-importing every resource, so back it up like the age key
+- **Credentials:** IAM Identity Center (SSO), no IAM users or static keys (settled 2026-12-07): an admin permission set for the bootstrap, then a permission set limited to the state bucket for everyday runs. Never in the repo
+- **Bootstrap:** the bucket can't hold its own state. `terraform/bootstrap/` creates it with local state, then migrates its own state into the bucket (settled 2026-12-07; steps in its README)
 
 Why AWS and not something in the house:
 
@@ -71,7 +71,7 @@ Ansible has no state file to host. The repo is the desired state and each run re
 
 ### Where it runs
 
-Ansible's control node doesn't run on native Windows, so Ansible and OpenTofu run in WSL on the laptop. CI is GitHub Actions on GitHub-hosted runners: on each PR it runs markdownlint, `ansible-lint`, `yamllint`, and `tofu validate` (#31; no workflow exists yet). Nothing applies automatically from CI yet. A GitHub-hosted runner can't reach the LAN, and a self-hosted runner inside the LAN would need credentials to the router. That's a later learning project in [ideas.md](../ideas.md#cicd-and-devops-learning-projects).
+Ansible's control node doesn't run on native Windows, so Ansible and OpenTofu run in WSL on the laptop. CI is GitHub Actions on GitHub-hosted runners: on each PR it runs markdownlint, `ansible-lint`, `yamllint`, and `tofu validate` (#31; `.github/workflows/lint.yml`). Nothing applies automatically from CI yet. A GitHub-hosted runner can't reach the LAN, and a self-hosted runner inside the LAN would need credentials to the router. That's a later learning project in [ideas.md](../ideas.md#cicd-and-devops-learning-projects).
 
 ## Bootstrap: by hand first, then code
 
@@ -92,11 +92,12 @@ ansible/
   ansible.cfg
   requirements.yml         pinned collections (oxlorg.opnsense, community.sops, ...)
   inventory/
-    hosts.yml              groups: opnsense, proxmox, omv, pis
+    hosts.yml              groups: firewalls, proxmox, nas, pis (names match network/hosts.yaml)
     group_vars/<group>/    plain vars + secrets.sops.yml
   playbooks/               opnsense.yml, proxmox.yml, pis.yml
   roles/                   added when a playbook grows
 terraform/
+  bootstrap/               OpenTofu: the S3 state bucket (its own state moves into it)
   proxmox/                 OpenTofu: VMs (bpg/proxmox)
 network/hosts.yaml         shared input: Ansible reads it, nothing copies it
 services/<name>/           Compose stacks, deployed by Ansible

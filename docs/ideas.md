@@ -22,6 +22,38 @@ The [rebuild plan](rebuild-plan.md#phase-7-platform-and-services-no-household-do
 
 Skipped for now: Backstage and other platform-engineering portals, and Crossplane. They solve team-scale problems a single-person lab doesn't have. A service mesh (Istio) was moved into the cluster plan (#19) on 2026-12-02, for mTLS between services and as part of the cluster-security work.
 
+## More VMs and containers for `pve`
+
+Common homelab VMs, checked against this repo on 2026-12-19. Beyond the three household VMs (OPNsense, Home Assistant, Win11), the cluster VMs are already planned: Talos (#19), kubeadm (#48), and the self-hosted runner LXC plus Packer templates (#58).
+
+**Common picks already placed elsewhere:**
+
+- NAS on bare-metal Debian, not a TrueNAS VM ([decision 011](decisions/011-nas-on-debian-with-ansible.md)); Proxmox Backup Server on the NAS ([decision 013](decisions/013-proxmox-backup-server-on-nas.md))
+- Pi-hole on NAS Compose and the Pi 3B+ ([decision 014](decisions/014-pihole-host-networking.md)); Uptime Kuma and Grafana on the Pi 4, then the cluster (#16)
+- Tailscale (#56), Caddy or Traefik (#57), SSO and secrets in the cluster (#59), HomeBox on NAS Compose (#88)
+- Mosquitto and Zigbee2MQTT run as Home Assistant OS add-ons, so they need no VM of their own
+- Vaultwarden: skipped, the existing password manager covers it
+
+### Candidates
+
+| # | Idea | Form | Why it fits | Tradeoff |
+| --- | --- | --- | --- | --- |
+| 1 | **RHEL or Rocky Linux Ansible targets** | VMs, created and destroyed by OpenTofu | Good Ansible practice, including STIG hardening. The free Red Hat Developer subscription covers personal RHEL use (verify current terms) | Short-lived by design; don't leave them running |
+| 2 | **Staging OPNsense** | VM with VirtIO NICs on an isolated bridge | Test #32 playbooks before they touch the real router, and give CI (#58) a safe target | A second OPNsense to keep on the same version as production |
+| 3 | **Nested Proxmox, 2–3 nodes** | VMs with nested virtualization | Practice clustering, quorum, HA, Ceph and major upgrades without risking the host everything runs on | RAM-hungry; nested guests run slower. Build it, learn, destroy it |
+| 4 | **Ops node with Semaphore** | LXC | Runs Ansible on a schedule, such as the weekly OPNsense drift check, without the laptop (CI/CD #6 above) | One more box holding credentials: scope its tokens like the runner's |
+| 5 | **Kali or throwaway Linux desktop** | VM | DevSecOps practice, and testing VLAN isolation from inside each VLAN | Keep it off `mgmt`; snapshot and roll back instead of patching |
+| 6 | **Household apps: Immich, Paperless-ngx, Jellyfin, Frigate** | NAS Compose (Immich, Paperless); LXC with the iGPU (Jellyfin, Frigate) | Immich gives family photos a home (see the [storage sizing](#storage-sizing-rough-to-firm-up)). The rebuild plan keeps the MS-01's iGPU free for Quick Sync and OpenVINO | Household services raise the bar for uptime and backups; Frigate waits for cameras |
+
+### Where each one runs
+
+- **Household services that must not break** go on NAS Compose, following the HomeBox decision in #88.
+- **Learning workloads that get rebuilt** go on the cluster or in throwaway VMs.
+- **Anything with its own OS or kernel** (Windows, FreeBSD, Talos, HAOS, nested Proxmox) has to be a VM.
+- **A small Linux service that needs host hardware**, like the iGPU, fits an LXC. Passing a device into an unprivileged LXC is fiddly, and LXCs can't live-migrate.
+
+**RAM isn't the limit yet; CPU and heat are closer.** The three household VMs use 20 GiB, a 3+3 Talos cluster about 24–32 GB (#19) and a three-node kubeadm cluster 12 GiB (#48). That's roughly 56–64 of the 128 GB, before Proxmox's own use, so a few of these fit alongside. The 20 CPU threads are shared with the router, and the MS-01 already throttles at 90 °C under all-core load (#74). Make the learning VMs easy to destroy with OpenTofu, and run them one project at a time.
+
 ## SmartiPi touchscreen kits
 
 Hardware: SmartiPi Touch 2 and SmartiPi Touch Pro, each with an official RPi 7" touchscreen and RPi camera module. Flex cables on hand for both Pi 3/4 and Pi 5.
@@ -99,6 +131,22 @@ The XPS 8910's x16 slot is free since the TX401 went into the x4 slot. An HBA th
 | Grounding and UPS | Both PSUs on the same UPS/PDU, so the data cables don't bridge two grounds. Count the rack's load in the UPS runtime budget (#13) |
 
 **Why over more USB:** an HBA removes the USB bridge as a single point of failure for every disk. **Why not yet:** the 4× 8TB pool isn't full, and the NAS PSU replacement (#14) comes first.
+
+## Custom rack mounts for the small devices
+
+**Goal:** give every small box in the house rack a fixed, labeled spot, instead of loose on the two Tec Mojo shelves. Space isn't the problem: the rack has 8U free. The gains are cables that stay put (a bumped USB-C cable silently takes the JetKVM down), labels that match the port maps, and better airflow. Vendors with custom 1U/2U mounts for devices that aren't rack-native: [Rackify](https://rackify.net) and [3D Rack Mounts](https://3drackmounts.com). Prices and fit unverified; mounts are often ~$30–80 each.
+
+| Device | Mount notes |
+| --- | --- |
+| MS-01 (`pve`) | The most useful one: it throttles at 90 °C (#74). Pick a mount that keeps the front intake and rear exhaust clear, or adds a fan. Minisforum may sell its own (unverified) |
+| ISP ONT | Keep it at the top of the rack, and keep the fiber's bend radius and some slack. ISP-owned, so it can be swapped for a different model: prefer a mount it lifts out of without tools |
+| GS308 management switch | 1U, or share a 1U panel with other small boxes. Easy |
+| JetKVM | Can move into the rack with longer HDMI and USB cables to the NAS (on hand). Keep the PiKVM splitter and its USB adapter on the same mount |
+| Pi 4, Pi 3B+ | Wait until the cases are final: the 3B+ gets an X862 SSD shield (#10) and the Pi 4 has an M.2 SSD, so a mount for a bare board may not fit |
+| 6Com media converter | Moves at the cutover (#11); mount it after |
+| NAS (tower) | Stays on the floor for now. Racking a tower means a deep vented shelf with the tower on its side (~4U, unverified), plus the USB JBOD; revisit with the [drive rack + HBA](#external-drive-rack--hba-for-the-nas) idea |
+
+**Why not yet:** custom mounts fit one exact device, and the set is still changing (the cutover, the X862 shield). Re-racking unplugs nearly everything, so it shouldn't come before the cutover. **Until then:** the shelves plus Velcro or adhesive cable anchors and labels cover most of the bump risk. **When:** after the cutover (Phase 7), sketch a U layout, buy the set at once, and re-rack in one maintenance window. The MS-01 mount can come sooner if it helps #74.
 
 ## Reciprocal off-site backups with a family member
 
