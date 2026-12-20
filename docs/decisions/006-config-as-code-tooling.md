@@ -4,7 +4,7 @@
 
 ## Context
 
-Configs should be defined in code in this repo wherever practical, with config backups only as a safety net ([OPNsense runbook](../runbooks/opnsense-backup-restore.md), [OMV runbook](../runbooks/omv-backup-restore.md)). The OPNsense VM gets built for the cutover (#11), so the tooling has to be chosen before the router config starts piling up in the GUI.
+Configs should be defined in code in this repo wherever practical, with config backups only as a safety net ([OPNsense runbook](../runbooks/opnsense-backup-restore.md)). The OPNsense VM gets built for the cutover (#11), so the tooling has to be chosen before the router config starts piling up in the GUI.
 
 Two tools fit, and they solve different problems:
 

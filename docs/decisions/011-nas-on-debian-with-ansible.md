@@ -27,5 +27,8 @@ That made the NAS the one box that couldn't be rebuilt from the repo. I found we
 
 - **No storage web UI.** Disk health, SnapRAID status and free space must show up in monitoring (#16): Scrutiny for SMART history, the SnapRAID daemon's web UI, and Grafana.
 - **More to write.** Shares, users and SMART schedules become Ansible tasks instead of forms.
-- **Runbook change.** The [OMV backup and restore runbook](../runbooks/omv-backup-restore.md) stops applying after the rebuild. The restore path becomes "reinstall and run the playbook", which needs its own runbook.
+- **Runbook change.** The OMV backup and restore runbook was deleted 2026-12-20, because the OMV OS disk is retired and won't be restored. The restore path becomes "reinstall and run the playbook", which needs its own runbook, written with the NAS playbook in Phase 4. Three points carry over:
+  - Unplug the USB drives while installing the OS, so the installer can't touch a data disk.
+  - Run `snapraid diff` before the first `sync` after a rebuild. If a disk didn't mount, a sync records its files as deleted.
+  - Losing the OS disk doesn't lose data: each data disk is a plain filesystem that any Linux can mount.
 - **OMV plugins go away:** `writecache` (#3), `backup`, `compose` and `nut` are replaced by their plain Debian equivalents (NUT for #13 via Ansible).
