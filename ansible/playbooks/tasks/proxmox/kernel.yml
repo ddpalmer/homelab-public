@@ -1,0 +1,22 @@
+---
+# Secure Boot is on, so Proxmox boots through GRUB.
+- name: Set kernel options
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/homelab.cfg
+    content: |
+      # Managed by Ansible (homelab repo). IOMMU for the X710 passthrough (#20);
+      # 1080p because the HDMI dummy plug advertises 4K (AMT KVM, decision 012).
+      GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT intel_iommu=on iommu=pt video=1920x1080@60"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update GRUB
+
+- name: Load VFIO at boot
+  ansible.builtin.copy:
+    src: pve/modules-load.d/vfio.conf
+    dest: /etc/modules-load.d/vfio.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update the initramfs

@@ -12,7 +12,7 @@
 
 - [ ] Keep a Cat6a patch cable long enough to reach from the ONT to eero #1 in the rack
 - [ ] Write down eero #1's two 10G ports (the WAN side is whichever port faces the ONT; eero auto-detects it **(verify)**)
-- [ ] Copy the DHCP reservations from `network/hosts.yaml` into the eero app while it's still the router, so they're there after a fallback (eero keeps them while in bridge mode **(verify)**)
+- [ ] Copy the DHCP reservations from [`network/hosts.yaml`](../../network/hosts.yaml) into the eero app while it's still the router, so they're there after a fallback (eero keeps them while in bridge mode **(verify)**)
 - [ ] Confirm the eero app on your phone is signed in to the right network, and that it can change settings over **cellular** (you'll have no Wi-Fi internet mid-fallback)
 - [ ] Run this procedure once as a drill and time it
 

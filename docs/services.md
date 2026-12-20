@@ -14,7 +14,7 @@ Read VMIDs and sizing with `qm list` and `qm config <vmid>` on the host.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 102 | `homeassistant` | Home Assistant OS | Home automation | Planned | 2 / 4 GiB / 32 GB | 10.20.50.30, 10.20.60.30 | The old VM 102 (never configured) was deleted 2026-12-04. OpenTofu recreates it on `vmbr1` with NICs on `lan` and `iot` in rebuild Phase 3 ([decision 015](decisions/015-home-assistant-on-lan-and-iot.md)) |
 | 101 | `win11` | Windows 11 Pro | Shared desktop for the finance app | Planned | 4 / 8 GiB / 100 GB | 10.20.50.31 | The old VM 101 was deleted 2026-12-04. Rebuilt from scratch on Windows 11 Pro (#27). App data stays inside the VM, never opened over a share; finance-app auto-backups go to an SMB share on the NAS (#4) |
-| 100 | `opnsense` | OPNsense | Router / firewall, DHCP | Planned | 4 / 8 GiB / 64 GB | Decided in #11 | X710-DA2 passed through (`ixl0` WAN, `ixl1` LAN). Goes live at the cutover (#11). Pinned to P-cores by Ansible. Defined in `terraform/proxmox/` |
+| 100 | `opnsense` | OPNsense | Router / firewall, DHCP | Planned | 4 / 8 GiB / 64 GB | Decided in #11 | X710-DA2 passed through (`ixl0` WAN, `ixl1` LAN). Goes live at the cutover (#11). Pinned to P-cores by Ansible. Defined in [`terraform/proxmox/`](../terraform/proxmox/) |
 
 No VMs are on Proxmox now: Win11 (101) and Home Assistant (102) were deleted on 2026-12-04, ahead of the rebuild.
 

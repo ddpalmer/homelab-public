@@ -1,0 +1,22 @@
+---
+# network/hosts.yaml and network/vlans.yaml are the source of truth for
+# addresses (decision 009). Read them here; never copy values into Ansible.
+# Inventory host names must match `name:` in hosts.yaml.
+
+# Relative to ansible.cfg, not inventory_dir: the implicit localhost (used for
+# API calls like OPNsense's) isn't from an inventory file, so it has no inventory_dir.
+homelab_network_dir: "{{ ansible_config_file | dirname }}/../network"
+homelab_hosts_list: "{{ (lookup('ansible.builtin.file', homelab_network_dir ~ '/hosts.yaml') | from_yaml).hosts }}"
+homelab_vlans_list: "{{ (lookup('ansible.builtin.file', homelab_network_dir ~ '/vlans.yaml') | from_yaml).vlans }}"
+
+# Keyed by name, e.g. homelab_hosts.nas1.addresses.mgmt, homelab_hosts.nas1.macs.enp3s0
+homelab_hosts: "{{ dict(homelab_hosts_list | map(attribute='name') | zip(homelab_hosts_list)) }}"
+# e.g. homelab_vlans.mgmt.cidr, homelab_vlans.servers.gateway
+homelab_vlans: "{{ dict(homelab_vlans_list | map(attribute='name') | zip(homelab_vlans_list)) }}"
+
+# Connect on the management address; hosts without one (pihole2) use their
+# first listed address. Hosts not in hosts.yaml (localhost) keep their own name.
+ansible_host: >-
+  {{ (homelab_hosts[inventory_hostname].addresses.mgmt
+      | default(homelab_hosts[inventory_hostname].addresses.values() | first))
+     if inventory_hostname in homelab_hosts else inventory_hostname }}

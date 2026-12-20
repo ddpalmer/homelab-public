@@ -1,0 +1,55 @@
+---
+# Lets OpenTofu's limited token attach the card; a raw PCI address needs
+# root@pam. Proxmox won't start the VM unless the IDs and the IOMMU group match
+# the card, so they're read from it.
+- name: Read the add-in X710's IDs and IOMMU group
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      cd {{ proxmox_x710_sysfs | quote }}
+      for f in vendor device subsystem_vendor subsystem_device; do sed 's/^0x//' "$f"; done
+      basename "$(readlink -e iommu_group)"
+  register: proxmox_x710_ids
+  changed_when: false
+  check_mode: false
+
+- name: Find which slot the host's own 10G port is in
+  ansible.builtin.command: readlink -f /sys/class/net/nic2/device
+  register: proxmox_nic2_slot
+  changed_when: false
+  check_mode: false
+
+- name: Check it's the add-in card, not the host's own NIC
+  ansible.builtin.assert:
+    that:
+      - proxmox_x710_ids.stdout_lines | length == 5
+      - proxmox_x710_ids.stdout_lines[:2] | join(':') == proxmox_x710_id
+      - proxmox_x710_path not in proxmox_nic2_slot.stdout
+    fail_msg: "{{ proxmox_x710_path }} isn't the add-in X710, or the IOMMU is off (check VT-d in the BIOS, then reboot)."
+    quiet: true
+
+- name: Read the current PCI mappings
+  ansible.builtin.command: pvesh get /cluster/mapping/pci --output-format json
+  register: proxmox_mappings
+  changed_when: false
+  check_mode: false
+
+- name: Create or correct the X710 mapping
+  vars:
+    ids: "{{ proxmox_x710_ids.stdout_lines }}"
+    wanted:
+      node: "{{ inventory_hostname }}"
+      path: "{{ proxmox_x710_path }}"
+      id: "{{ ids[0] }}:{{ ids[1] }}"
+      subsystem-id: "{{ ids[2] }}:{{ ids[3] }}"
+      iommugroup: "{{ ids[4] }}"
+    existing: "{{ proxmox_mappings.stdout | from_json | selectattr('id', 'equalto', proxmox_x710_mapping) | first | default({}) }}"
+    # "a=1,b=2" -> {a: 1, b: 2}; Proxmox doesn't promise an order
+    current: "{{ dict((existing['map'] | default([]) | first | default('')).split(',') | select | map('split', '=', 1)) }}"
+    wanted_map: "{{ wanted | dictsort | map('join', '=') | join(',') }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['pvesh', 'set', '/cluster/mapping/pci/' ~ proxmox_x710_mapping, '--map', wanted_map] if existing
+         else ['pvesh', 'create', '/cluster/mapping/pci', '--id', proxmox_x710_mapping, '--map', wanted_map] }}
+  when: current != wanted
+  changed_when: true

@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+# Temporary internet access through the eero until OPNsense routes mgmt
+# (docs/rebuild-plan.md, Phase 2). Needs VLAN {{ proxmox_staging_vlan }} tagged on Sodola port 7.
+# Removed by the playbook once proxmox_uplink is opnsense.
+auto vmbr1.{{ proxmox_staging_vlan }}
+iface vmbr1.{{ proxmox_staging_vlan }} inet static
+	address {{ proxmox_staging_address }}
+	gateway {{ proxmox_staging_lan.gateway }}

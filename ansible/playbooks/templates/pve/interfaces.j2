@@ -1,0 +1,65 @@
+# /etc/network/interfaces on pve (Minisforum MS-01, Proxmox VE)
+# {{ ansible_managed }}
+# Source of truth: ansible/playbooks/templates/pve/interfaces.j2 in the homelab repo.
+# Design: docs/decisions/007-proxmox-management-on-2g5.md
+#
+# Interface map (names pinned by MAC in install/proxmox/answer.toml):
+#   nic0         58:00.0  I226-V  2.5GbE, right RJ45     -> vmbr0 (management)  -> GS308 mgmt switch -> Sodola port 1 (decision 009)
+#   nic1         5b:00.0  I226-LM 2.5GbE, left RJ45 vPro -> Intel AMT only, no host IP (decision 012)
+#   nic2         03:00.0  onboard X710 SFP+ 1            -> vmbr1 (guests) + vmbr1.30 (storage) -> Sodola port 7
+#   nic3         03:00.1  onboard X710 SFP+ 2            -> spare, not cabled
+#   x710p0       01:00.0  add-in X710-DA2 port 0         -> passed through to OPNsense (ixl0, WAN)
+#   x710p1       01:00.1  add-in X710-DA2 port 1         -> passed through to OPNsense (ixl1, LAN)
+#
+# The add-in X710 ports are left out on purpose so the host never configures them.
+# Don't bind them with "options vfio-pci ids=8086:1572": the onboard X710
+# shares that ID, so it would take nic2/nic3 away from the host too.
+#
+# Apply with: ifreload -a   (run from the console or over nic0, see decision 007)
+
+auto lo
+iface lo inet loopback
+
+iface nic0 inet manual
+
+# Intel AMT shares this port (10.20.10.40, set in MEBx). The host never uses it, but it
+# must be admin-up: while Linux runs, a down interface powers off the PHY and AMT loses link.
+auto nic1
+iface nic1 inet manual
+
+iface nic2 inet manual
+
+# Spare. To use it, bond it with nic2 (and set up LACP on the switch) rather than
+# adding it to vmbr1 directly: two bridge ports to one switch with STP off is a loop.
+iface nic3 inet manual
+
+# Management: Proxmox web UI and SSH (bound here by pveproxy and sshd_config.d/10-listen.conf),
+# plus the default route (updates, DNS), except while interfaces.d/staging provides one.
+# NAS traffic uses vmbr1.30 instead.
+auto vmbr0
+iface vmbr0 inet static
+	address {{ proxmox_mgmt }}/{{ homelab_vlans.mgmt.cidr | split('/') | last }}
+{% if proxmox_uplink == 'opnsense' %}
+	gateway {{ homelab_vlans.mgmt.gateway }}
+{% endif %}
+	bridge-ports nic0
+	bridge-stp off
+	bridge-fd 0
+
+# Guests: VMs and LXCs. No host IP. VLAN-aware: every guest NIC names its VLAN tag.
+auto vmbr1
+iface vmbr1 inet manual
+	bridge-ports nic2
+	bridge-stp off
+	bridge-fd 0
+	bridge-vlan-aware yes
+	bridge-vids 2-4094
+
+# Storage VLAN 30: host <-> NAS traffic (vzdump, NFS/SMB storage) at 10G over nic2.
+# Not routed and no gateway: only the host and the NAS (enp3s0.30, 10.20.30.11) live here.
+# Needs VLAN 30 tagged on Sodola ports 7 and 4.
+auto vmbr1.30
+iface vmbr1.30 inet static
+	address {{ homelab_hosts[inventory_hostname].addresses.storage }}/{{ homelab_vlans.storage.cidr | split('/') | last }}
+
+source /etc/network/interfaces.d/*

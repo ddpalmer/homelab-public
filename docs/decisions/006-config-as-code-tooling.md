@@ -55,7 +55,7 @@ Remote state from the start, with the `s3` backend on a bucket in AWS (amended 2
 - **Locking:** S3-native lock file (`use_lockfile = true`, OpenTofu 1.10+, verify), so no DynamoDB table
 - **Encryption:** OpenTofu's client-side state encryption with a passphrase key (`pbkdf2`), so AWS only ever stores ciphertext. The passphrase lives in the password manager and reaches `tofu` as the `state_passphrase` variable (`TF_VAR_state_passphrase`, typed with `read -s`), which the encryption block references (settled 2026-12-07). Losing it means re-importing every resource, so back it up like the age key
 - **Credentials:** IAM Identity Center (SSO), no IAM users or static keys (settled 2026-12-07): an admin permission set for the bootstrap, then a permission set limited to the state bucket for everyday runs. Never in the repo
-- **Bootstrap:** the bucket can't hold its own state. `terraform/bootstrap/` creates it with local state, then migrates its own state into the bucket (settled 2026-12-07; steps in its README)
+- **Bootstrap:** the bucket can't hold its own state. [`terraform/bootstrap/`](../../terraform/bootstrap/) creates it with local state, then migrates its own state into the bucket (settled 2026-12-07; steps in its README)
 
 Why AWS and not something in the house:
 
@@ -71,7 +71,7 @@ Ansible has no state file to host. The repo is the desired state and each run re
 
 ### Where it runs
 
-Ansible's control node doesn't run on native Windows, so Ansible and OpenTofu run in WSL on the laptop. CI is GitHub Actions on GitHub-hosted runners: on each PR it runs markdownlint, `ansible-lint`, `yamllint`, and `tofu validate` (#31; `.github/workflows/lint.yml`). Nothing applies automatically from CI yet. A GitHub-hosted runner can't reach the LAN, and a self-hosted runner inside the LAN would need credentials to the router. That's a later learning project in [ideas.md](../ideas.md#cicd-and-devops-learning-projects).
+Ansible's control node doesn't run on native Windows, so Ansible and OpenTofu run in WSL on the laptop. CI is GitHub Actions on GitHub-hosted runners: on each PR it runs markdownlint, `ansible-lint`, `yamllint`, and `tofu validate` (#31; [`.github/workflows/lint.yml`](../../.github/workflows/lint.yml)). Nothing applies automatically from CI yet. A GitHub-hosted runner can't reach the LAN, and a self-hosted runner inside the LAN would need credentials to the router. That's a later learning project in [ideas.md](../ideas.md#cicd-and-devops-learning-projects).
 
 ## Bootstrap: by hand first, then code
 
@@ -82,7 +82,7 @@ Code needs something to talk to. These steps stay manual and get written down, n
 3. **OPNsense console:** assign `ixl0` = WAN and `ixl1` = LAN, set the LAN IP, change the root password.
 4. **OPNsense web UI:** create an `ansible` user with only the API privileges the playbook needs, plus an API key and secret, stored with sops.
 
-From there, settings go in code (#32). The cutover can run on OPNsense defaults (LAN allow-all, DHCP on), with the eero fallback as the rollback. The first playbook pushes system settings and the DHCP reservations generated from `network/hosts.yaml`, so that file stays the one source of truth. Firewall rules come with the VLAN plan (#12).
+From there, settings go in code (#32). The cutover can run on OPNsense defaults (LAN allow-all, DHCP on), with the eero fallback as the rollback. The first playbook pushes system settings and the DHCP reservations generated from [`network/hosts.yaml`](../../network/hosts.yaml), so that file stays the one source of truth. Firewall rules come with the VLAN plan (#12).
 
 ## Repo layout
 
@@ -103,7 +103,7 @@ network/hosts.yaml         shared input: Ansible reads it, nothing copies it
 services/<name>/           Compose stacks, deployed by Ansible
 ```
 
-`terraform/` keeps the name already used in the README and #19. OpenTofu reads the same `.tf` files.
+[`terraform/`](../../terraform/) keeps the name already used in the README and #19. OpenTofu reads the same `.tf` files.
 
 ## Consequences
 

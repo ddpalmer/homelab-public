@@ -86,7 +86,7 @@ Slower, but the data is safe.
 3. Recreate the mergerfs pool with the same branches and policy (`epmfs`/`mfs`, 50G minimum free).
 4. Recreate SnapRAID with the same data/parity/content assignments from `snapraid.conf.txt`. Then `snapraid diff` before any `sync`, as in C step 9.
 5. Recreate shared folders **pointing at the existing directories**, then SMB/NFS shares, users, and scheduled jobs.
-6. Reapply hardening (#6) and the DHCP reservation for the new NIC MAC in `network/hosts.yaml` if it changed.
+6. Reapply hardening (#6) and the DHCP reservation for the new NIC MAC in [`network/hosts.yaml`](../../network/hosts.yaml) if it changed.
 
 The `omv-regen` tool from the omv-extras community automates much of D by replaying a saved config onto a fresh install **(verify it supports your OMV version)**. Worth a look once the NAS is stable.
 

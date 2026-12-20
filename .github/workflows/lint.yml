@@ -1,0 +1,132 @@
+---
+# Runs on every PR and on main. The same checks run locally:
+#   markdownlint-cli2 "**/*.md"   yamllint --strict .   ansible-lint   shellcheck
+#   tofu fmt -check -recursive terraform/   tofu validate (in each terraform/*/)
+#   lychee --offline --include-fragments '**/*.md'   gitleaks git .
+# Actions are pinned to commit SHAs (tags can be moved); the comment names the tag.
+# Downloaded tools are pinned by version and SHA256.
+name: lint
+
+"on":
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  markdown:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7  # v25.1.0 (markdownlint-cli2 0.24.2)
+        with:
+          globs: "**/*.md"
+
+  yaml-and-ansible:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+      # ansible-core only, not the full ansible package: collections come from
+      # ansible/requirements.yml, which proves the pins are complete.
+      - name: Install linters (versions match the control node)
+        run: pip install ansible-core==2.22.1 ansible-lint==26.11.1 yamllint==1.38.0
+      - name: Install pinned collections
+        working-directory: ansible
+        run: ansible-galaxy collection install -r requirements.yml -p ./collections
+      - name: yamllint
+        run: yamllint --strict .
+      - name: ansible-lint
+        run: ansible-lint
+
+  opentofu:
+    runs-on: ubuntu-latest
+    env:
+      # The encryption block needs a passphrase even for init and validate.
+      # Neither reads state, so a dummy is safe here; the real one is in the password manager.
+      TF_VAR_state_passphrase: ci-validate-only-not-a-secret
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        with:
+          tofu_version: 1.13.11  # matches the control node
+          tofu_wrapper: false
+      - name: tofu fmt
+        run: tofu fmt -check -recursive -diff terraform/
+      # Every directory under terraform/ is a config; new ones are picked up
+      # automatically. -backend=false: no AWS credentials, no state access.
+      - name: tofu validate
+        run: |
+          status=0
+          for dir in terraform/*/; do
+            echo "::group::${dir}"
+            tofu -chdir="$dir" init -backend=false -input=false &&
+              tofu -chdir="$dir" validate || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+  # Links between files and to headings, not to other websites: those fail for
+  # reasons that have nothing to do with the change.
+  links:
+    runs-on: ubuntu-latest
+    env:
+      LYCHEE_VERSION: 0.24.2
+      LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install lychee
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/lychee.tar.gz" \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${LYCHEE_SHA256}  $RUNNER_TEMP/lychee.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/lychee"
+          tar -xzf "$RUNNER_TEMP/lychee.tar.gz" -C "$RUNNER_TEMP/lychee" --strip-components=1
+      - name: Check links between files
+        run: '"$RUNNER_TEMP/lychee/lychee" --offline --include-fragments --no-progress "**/*.md"'
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck (preinstalled on the runner)
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck
+
+  secrets:
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # the whole history: a secret removed later is still published
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the history for secrets
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner .'

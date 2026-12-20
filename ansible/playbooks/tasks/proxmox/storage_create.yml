@@ -1,0 +1,59 @@
+---
+# Only reached when the pool isn't active and can't be imported.
+- name: Find the VM drives
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      set -euo pipefail
+      # One line per drive: udev makes several links to each, so keep the shortest.
+      for link in /dev/disk/by-id/{{ proxmox_vm_disks }}; do
+        case "$link" in *-part*) continue ;; esac
+        [ -e "$link" ] || continue
+        echo "$(readlink -f "$link") $link"
+      done | awk '{ print length($2), $0 }' | sort -n | awk '!seen[$2]++ { print $2, $3 }'
+  register: proxmox_disks
+  changed_when: false
+  check_mode: false
+
+- name: Check there are exactly two, not in use
+  ansible.builtin.assert:
+    that: proxmox_disks.stdout_lines | length == 2
+    fail_msg: "Expected 2 drives matching {{ proxmox_vm_disks }}, found: {{ proxmox_disks.stdout_lines | join('; ') or 'none' }}"
+    quiet: true
+
+- name: Look for existing data on them
+  ansible.builtin.command: "wipefs --noheadings --output DEVICE,TYPE {{ item.split(' ') | first }}"
+  loop: "{{ proxmox_disks.stdout_lines }}"
+  register: proxmox_signatures
+  changed_when: false
+  check_mode: false
+
+- name: Stop if they aren't empty (unless -e proxmox_wipe_vm_disks=true)
+  ansible.builtin.assert:
+    that: proxmox_wipe_vm_disks | bool or proxmox_signatures.results | map(attribute='stdout') | select | length == 0
+    fail_msg: >-
+      The VM drives aren't empty and hold no pool named {{ proxmox_vm_datastore }}:
+      {{ proxmox_signatures.results | map(attribute='stdout') | select | join('; ') }}.
+      To ERASE both, add -e proxmox_wipe_vm_disks=true.
+    quiet: true
+
+# Partitions first, then the drive. Fails if anything on it is mounted or active.
+- name: Erase them
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      for part in {{ item.item.split(' ') | first }}p* {{ item.item.split(' ') | first }}; do
+        [ ! -e "$part" ] || wipefs --all "$part"
+      done
+  loop: "{{ proxmox_signatures.results | selectattr('stdout') }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: proxmox_wipe_vm_disks | bool
+  changed_when: true
+
+- name: Create the mirror
+  ansible.builtin.command:
+    argv: >-
+      {{ ['zpool', 'create', '-o', 'ashift=12', '-o', 'autotrim=on', '-O', 'compression=lz4',
+          proxmox_vm_datastore, 'mirror'] + (proxmox_disks.stdout_lines | map('split', ' ') | map('last') | list) }}
+  changed_when: true

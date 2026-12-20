@@ -14,9 +14,14 @@ secrets/
 
 # Ansible
 *.retry
+ansible/collections/
+.ansible/
 
 # OS / editor
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+
+# Install media: prepared ISOs hold a password hash (install/)
+*.iso

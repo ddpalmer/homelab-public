@@ -90,12 +90,12 @@ flowchart LR
 - **ISP handoff:** standalone ONT → 6Com media converter → short DAC → MS-01. Keeps a hot 10GBASE-T transceiver out of the MS-01's SFP+ cage. Spare TP-Link SM5310-T 10GBASE-T SFP+ module on hand for a 5th RJ45 device on the switch.
 - **Wi-Fi:** 3× eero Max 7 in bridge mode behind OPNsense, all with 10G wired backhaul where possible (two in house, one in shop on the same mesh). eero currently acts as the router until OPNsense is live.
 - **Backbone:** 10G between router, NAS, eeros, and shop. Cameras and IoT on 1G/2.5G.
-- **Config as code:** OPNsense, the Proxmox host, and the Pis are configured with Ansible; Proxmox VMs are defined with OpenTofu; the NAS moves from OMV to plain Debian configured by Ansible at the rebuild (decision 011). Every box installs unattended from files in `install/` (decision 010). Config backups are the safety net. See decision 006 (#31, #32, #33).
+- **Config as code:** OPNsense, the Proxmox host, and the Pis are configured with Ansible; Proxmox VMs are defined with OpenTofu; the NAS moves from OMV to plain Debian configured by Ansible at the rebuild (decision 011). Every box installs unattended from files in [`install/`](../install/) (decision 010). Config backups are the safety net. See decision 006 (#31, #32, #33).
 - **Cabling:** existing unshielded Cat6 spool + passthrough connectors for most patch cables (Cat6 is rated for 10GBASE-T to ~55 m on most NICs/switches). Exception: links through the SM5310-T SFP+ module, which is rated for Cat6a at 10G, so use factory Cat6a patches there.
 
 ### MS-01 interfaces (`pve`)
 
-Mapped from `ls -l /sys/class/net/*/device` and `ip link` on 2026-12-02. The unattended install gives every port a fixed name by MAC (`answer.toml`). Until then the last three keep their kernel names: `enp1s0f0np0`, `enp1s0f1np1` and `wlp92s0`. Target config: `ansible/playbooks/templates/pve/` (`interfaces.j2`, plus the `pveproxy` and sshd binds; decision 007). BIOS and AMT settings are kept private.
+Mapped from `ls -l /sys/class/net/*/device` and `ip link` on 2026-12-02. The unattended install gives every port a fixed name by MAC (`answer.toml`). Until then the last three keep their kernel names: `enp1s0f0np0`, `enp1s0f1np1` and `wlp92s0`. Target config: [`ansible/playbooks/templates/pve/`](../ansible/playbooks/templates/pve/) (`interfaces.j2`, plus the `pveproxy` and sshd binds; decision 007). BIOS and AMT settings are kept private.
 
 | Interface | PCI | Hardware | MAC | Role | Sodola port |
 | --- | --- | --- | --- | --- | --- |
@@ -109,7 +109,7 @@ Mapped from `ls -l /sys/class/net/*/device` and `ip link` on 2026-12-02. The una
 
 - **Pending change:** today `vmbr0` (host IP) is still on `nic2`, and `nic0` only has link because it was brought up by hand. Moving to the target config, steps and rollback: decision 007.
 - **A port with no `auto` bridge stays admin-down.** Linux leaves an interface down until something configures it, so the switch shows no link light. `ip link set <if> up` is a quick test but doesn't survive a reboot; the interfaces file makes it permanent.
-- **VFIO modules** load at boot from `/etc/modules-load.d/vfio.conf` (set by hand 2026-12-04; repo copy in `ansible/playbooks/files/pve/` for #33).
+- **VFIO modules** load at boot from `/etc/modules-load.d/vfio.conf` (set by hand 2026-12-04; repo copy in [`ansible/playbooks/files/pve/`](../ansible/playbooks/files/pve/) for #33).
 - **Passthrough by address, not ID.** The onboard and add-in X710s share PCI ID 8086:1572 (`lspci -nn`, 2026-12-04), so a `vfio-pci ids=` line would grab both. Pass 01:00.0 with All Functions in the VM's hardware tab instead (#20).
 - **The numbers stamped on the X710-DA2 are the reverse of Linux's.** Looking at the back with the card above the onboard ports, the left port is stamped P0 but is `01:00.1`. Found 2026-12-19 by unplugging Sodola port 5 and reading `/sys/class/net/*/carrier`. FreeBSD numbers `ixl` ports in PCI function order, so 01:00.0 should be `ixl0`: confirm by MAC when OPNsense is installed.
 
@@ -160,7 +160,7 @@ Role: dedicated storage and backup target, physically separate from the compute 
 
 ## 4. Network segmentation and IP plan (decision 009)
 
-One /24 per VLAN, `10.20.<VLAN>.0/24`, with the same ranges inside each. Design and tradeoffs: [decision 009](decisions/009-ip-addressing-plan.md). Source of truth: `network/vlans.yaml` and `network/hosts.yaml`. VLAN work is tracked in #12.
+One /24 per VLAN, `10.20.<VLAN>.0/24`, with the same ranges inside each. Design and tradeoffs: [decision 009](decisions/009-ip-addressing-plan.md). Source of truth: [`network/vlans.yaml`](../network/vlans.yaml) and [`network/hosts.yaml`](../network/hosts.yaml). VLAN work is tracked in #12.
 
 | VLAN | Name | Subnet | Notes |
 | ------ | ------ | -------- | ------- |
@@ -355,7 +355,7 @@ Remaining work is tracked as GitHub issues, labeled `phase-0` to `phase-7` by th
 **Goal:** hands-on Kubernetes, packaging, and GitOps, built entirely as code in this repo.
 
 - **Where:** VMs on the MS-01 (128GB RAM). Start with 1 control plane + 2 workers, then grow to 3 + 3 to practice HA. Talos Linux (an immutable, API-managed OS built for Kubernetes) rather than k3s on a general distro, since Talos teaches the declarative model end to end
-- **Provisioning:** OpenTofu/Terraform (`terraform/`) creates the VMs and Talos configs
+- **Provisioning:** OpenTofu/Terraform ([`terraform/`](../terraform/)) creates the VMs and Talos configs
 - **Stack:** Cilium (CNI + LB IPs), Gateway API ingress, cert-manager, external-dns → Pi-hole, Helm + Kustomize, Argo CD watching `k8s/` in this repo, SOPS + age for secrets, NFS CSI to OMV, kube-prometheus-stack into the #16 Grafana. Once the base cluster is stable: Istio service mesh in ambient mode (mTLS between services, traffic policy, and mesh telemetry into Grafana). Ambient mode runs alongside Cilium as the CNI but needs specific Cilium settings (verify against the Istio docs)
 - **Tools:** kubectl, k9s, kubectx/kubens, talosctl, helm, argocd CLI, istioctl
 - **Network:** lab VLAN once #12 exists

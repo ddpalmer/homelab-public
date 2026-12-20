@@ -1,0 +1,74 @@
+---
+- name: Read the current roles, users and permissions
+  ansible.builtin.command: "pveum {{ item }} list --output-format json"
+  loop: [role, user, acl]
+  register: proxmox_access
+  changed_when: false
+  check_mode: false
+
+- name: Create or correct OpenTofu's roles
+  vars:
+    all_roles: "{{ proxmox_access.results[0].stdout | from_json }}"
+    existing: "{{ all_roles | selectattr('roleid', 'equalto', item.key) | first | default({}) }}"
+  ansible.builtin.command:
+    argv: [pveum, role, "{{ 'modify' if existing else 'add' }}", "{{ item.key }}", --privs, "{{ item.value | join(',') }}"]
+  loop: "{{ proxmox_tofu_roles | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: existing.privs | default('') | split(',') | sort != item.value | sort
+  changed_when: true
+
+# No password, so the token is the only way in.
+- name: Create OpenTofu's user
+  ansible.builtin.command:
+    argv: [pveum, user, add, "{{ proxmox_tofu_user }}", --comment, "OpenTofu (homelab repo, terraform/proxmox)"]
+  when: proxmox_tofu_user not in (proxmox_access.results[1].stdout | from_json | map(attribute='userid'))
+  changed_when: true
+
+- name: Give OpenTofu's user its permissions
+  vars:
+    acls: "{{ proxmox_access.results[2].stdout | from_json | selectattr('ugid', 'equalto', proxmox_tofu_user) }}"
+    matching: "{{ acls | selectattr('path', 'equalto', item.path) | selectattr('roleid', 'equalto', item.role) }}"
+  ansible.builtin.command:
+    argv:
+      - pveum
+      - acl
+      - modify
+      - "{{ item.path }}"
+      - --users
+      - "{{ proxmox_tofu_user }}"
+      - --roles
+      - "{{ item.role }}"
+      - --propagate
+      - "{{ item.propagate }}"
+  loop: "{{ proxmox_tofu_acls }}"
+  loop_control:
+    label: "{{ item.path }} {{ item.role }}"
+  when: matching | map(attribute='propagate') | map('int') | list != [item.propagate]
+  changed_when: true
+
+- name: Warn about permissions that aren't in the repo
+  vars:
+    acls: "{{ proxmox_access.results[2].stdout | from_json | selectattr('ugid', 'equalto', proxmox_tofu_user) }}"
+    wanted: "{{ proxmox_tofu_acls | map(attribute='path') | zip(proxmox_tofu_acls | map(attribute='role')) | map('join', ' ') }}"
+    extra: "{{ acls | map(attribute='path') | zip(acls | map(attribute='roleid')) | map('join', ' ') | difference(wanted) }}"
+  ansible.builtin.debug:
+    msg: "{{ proxmox_tofu_user }} also has: {{ extra | join('; ') }}. Remove with pveum acl delete."
+  when: extra | length > 0
+
+- name: Look for OpenTofu's token
+  ansible.builtin.command: "pveum user token list {{ proxmox_tofu_user }} --output-format json"
+  register: proxmox_tokens
+  changed_when: false
+  # The user doesn't exist yet on a first --check run.
+  failed_when: proxmox_tokens.rc != 0 and not ansible_check_mode
+  check_mode: false
+
+# Proxmox shows a token's secret once, at creation. Made by hand so it goes from
+# the terminal to the password manager and never through Ansible's output.
+- name: Say how to create the token
+  ansible.builtin.debug:
+    msg: >-
+      No API token yet. Create it and save the value in the password manager:
+      ssh -i {{ ansible_ssh_private_key_file }} root@{{ proxmox_mgmt }} pveum user token add {{ proxmox_tofu_user }} {{ proxmox_tofu_token }} --privsep 0
+  when: proxmox_tofu_token not in (proxmox_tokens.stdout | default('[]', true) | from_json | map(attribute='tokenid'))
