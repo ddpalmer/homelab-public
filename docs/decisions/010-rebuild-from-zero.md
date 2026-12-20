@@ -10,9 +10,9 @@ Nothing on Proxmox, the NAS or the Pis needs saving (2026-12-03): Home Assistant
 
 ## Decision
 
-- **Build in parallel, cut over once.** The eero stays the live router until the end. Its LAN is carried on the Sodola as a temporary staging VLAN 99, and OPNsense's WAN takes a DHCP lease from it, so the new network is built and tested behind the eero (double NAT). One cable swap at the cutover makes OPNsense live. VLAN 99 is deleted then and never goes in `network/vlans.yaml`.
-- **Every host installs at its final address** from `network/hosts.yaml`. The flat 10.20.4.0/22 is retired at the cutover instead of after a migration.
-- **Unattended installs from files in the repo**, under a new `install/` folder: a Proxmox `answer.toml` for the automated installer (PVE 8.2+), a Debian preseed for the NAS, and cloud-init `user-data` and `network-config` for the Pis (Raspberry Pi OS Trixie images from 2025-11-24 on). Ansible or OpenTofu takes over after first boot.
+- **Build in parallel, cut over once.** The eero stays the live router until the end. Its LAN is carried on the Sodola as a temporary staging VLAN 99, and OPNsense's WAN takes a DHCP lease from it, so the new network is built and tested behind the eero (double NAT). One cable swap at the cutover makes OPNsense live. VLAN 99 is deleted then and never goes in [`network/vlans.yaml`](../../network/vlans.yaml).
+- **Every host installs at its final address** from [`network/hosts.yaml`](../../network/hosts.yaml). The flat 10.20.4.0/22 is retired at the cutover instead of after a migration.
+- **Unattended installs from files in the repo**, under a new [`install/`](../../install/) folder: a Proxmox `answer.toml` for the automated installer (PVE 8.2+), a Debian preseed for the NAS, and cloud-init `user-data` and `network-config` for the Pis (Raspberry Pi OS Trixie images from 2025-11-24 on). Ansible or OpenTofu takes over after first boot.
 - **OpenTofu creates the OPNsense and Home Assistant VMs from the start**, instead of building them by hand and importing them later (decision 006 bootstrap). The X710 passthrough test (#20) stays manual, and so does the short OPNsense console install.
 - **Packer comes later** (Phase 7), for a Debian cloud-init template and the Windows 11 VM. Nothing in the network build needs it: OPNsense has no cloud-init, and Home Assistant and Talos ship their own images.
 

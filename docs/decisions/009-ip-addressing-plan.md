@@ -12,7 +12,7 @@ The NAS also has two ports (onboard 1GbE `enp2s0`, TX401 10G `enp3s0`). Decision
 
 ### Subnets: `10.20.<VLAN>.0/24`
 
-The VLAN ID is the third octet, so an address tells you its VLAN. Source of truth: `network/vlans.yaml`.
+The VLAN ID is the third octet, so an address tells you its VLAN. Source of truth: [`network/vlans.yaml`](../../network/vlans.yaml).
 
 | VLAN | Name | Subnet | Routed | What lives here |
 | --- | --- | --- | --- | --- |
@@ -117,7 +117,7 @@ Final: **10.20.10.2/24**, gateway 10.20.10.1, management VLAN 10. Set it from a 
 ## Config as code
 
 - `network/vlans.yaml`: VLANs, subnets, gateways, DHCP pools (#12).
-- `network/hosts.yaml`: one entry per host, with an address per VLAN, the MAC per interface, and `static` or `reservation`.
+- [`network/hosts.yaml`](../../network/hosts.yaml): one entry per host, with an address per VLAN, the MAC per interface, and `static` or `reservation`.
 - Ansible (#32) reads both and writes OPNsense's VLAN interfaces, DHCP ranges and reservations, and Unbound host overrides. OPNsense 25.x has deprecated ISC DHCP for Dnsmasq or Kea ([OPNsense docs](https://docs.opnsense.org/manual/isc.html)); pick in #11.
 - The Proxmox interfaces file, `pveproxy` and sshd binds take their addresses from `hosts.yaml` once Ansible templates them (#33).
 - The Sodola stays GUI-managed; its settings are recorded in these files and in config backups. (The NAS was GUI-managed under OpenMediaVault when this was written; decision 011 moved it to Ansible.)

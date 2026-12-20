@@ -1,0 +1,51 @@
+---
+- name: Deploy the network interfaces
+  ansible.builtin.template:
+    src: pve/interfaces.j2
+    dest: /etc/network/interfaces
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: Reload network interfaces
+
+- name: Add the temporary internet link through the eero
+  ansible.builtin.template:
+    src: pve/staging.j2
+    dest: /etc/network/interfaces.d/staging
+    owner: root
+    group: root
+    mode: "0644"
+  when: proxmox_uplink == 'staging'
+  notify: Reload network interfaces
+
+- name: Remove the temporary internet link
+  ansible.builtin.file:
+    path: /etc/network/interfaces.d/staging
+    state: absent
+  when: proxmox_uplink != 'staging'
+  notify: Reload network interfaces
+
+- name: Set the DNS server
+  ansible.builtin.lineinfile:
+    path: /etc/resolv.conf
+    regexp: '^nameserver\s'
+    line: "nameserver {{ proxmox_dns }}"
+
+- name: Bind the web UI to the management address
+  ansible.builtin.template:
+    src: pve/pveproxy.j2
+    dest: /etc/default/pveproxy
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the web UI
+
+- name: Bind SSH to the management address, keys only
+  ansible.builtin.template:
+    src: pve/sshd-listen.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-listen.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart sshd

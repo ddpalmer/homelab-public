@@ -1,0 +1,139 @@
+# Fixed IPs: source of truth for static addresses and DHCP reservations.
+# Plan: docs/decisions/009-ip-addressing-plan.md. Subnets: network/vlans.yaml.
+#
+# Public copy: the IP addresses and MACs are placeholders, and some entries are left out.
+#
+#   current:   address on today's flat eero LAN (10.20.4.0/22). Delete when the host moves.
+#   addresses: target address per VLAN (keys are vlan names from vlans.yaml).
+#   assign:    static      = set on the device (must work while OPNsense is down)
+#              reservation = OPNsense DHCP, by MAC
+#   macs:      per interface. null = not collected yet (#24)
+# Service/VM details: docs/services.md
+
+---
+hosts:
+  # --- Network gear (.2-.9) ---
+  - name: opnsense
+    device: OPNsense VM on pve, LAN trunk on X710 ixl1 (#20)
+    assign: static
+    current: null                       # takes over 10.20.4.1 at the cutover (#11)
+    addresses: {mgmt: 10.20.10.1, servers: 10.20.20.1, cameras: 10.20.40.1,
+                lan: 10.20.50.1, iot: 10.20.60.1, shop: 10.20.70.1, lab: 10.20.80.1}
+    macs: {ixl1: '02:00:00:00:00:21'}
+    notes: Gateway (.1) on every routed VLAN; DHCP server. No interface on storage
+
+  - name: sodola-sw
+    device: Sodola SL-SWTGW2C48NS core switch, management interface (#17)
+    assign: static
+    current: 10.20.10.2                 # already its final address (still untagged VLAN 1)
+    addresses: {mgmt: 10.20.10.2}
+    macs: {mgmt: '02:00:00:00:00:02'}
+    notes: >-
+      Not reachable from the eero LAN; use a laptop at 10.20.10.250/24 on the management switch.
+      Management VLAN 10 after #12. Change it from a port untagged in VLAN 10
+
+  # Which of its MACs an eero in bridge mode requests DHCP with is unknown until
+  # OPNsense shows the lease after #11 (likely a port MAC).
+  - name: eero-1
+    device: 'eero Max 7 #1, router mode today; bridge mode after #11'
+    assign: reservation
+    current: 10.20.4.1
+    addresses: {lan: 10.20.50.5}
+    macs: {lan: null}
+
+  - name: eero-2
+    device: 'eero Max 7 #2, mesh node'
+    assign: reservation
+    current: null
+    addresses: {lan: 10.20.50.6}
+    macs: {lan: null}
+
+  # --- Physical hosts (.10-.29, same number in every VLAN) ---
+  - name: pve
+    device: Minisforum MS-01, Proxmox host
+    assign: static
+    current: 10.20.4.30                 # vmbr0; the staging link through the eero reuses it until Phase 3
+    addresses: {mgmt: 10.20.10.10, storage: 10.20.30.10}
+    macs:
+      nic0: '02:00:00:00:00:10'         # vmbr0 (mgmt), via the management switch
+      nic2: '02:00:00:00:00:12'         # vmbr1 guests + vmbr1.30 storage
+    notes: >-
+      Default gateway on mgmt. Interface map: docs/network-plan.md (MS-01 interfaces).
+      Config: ansible/playbooks/proxmox.yml
+
+  - name: nas1                          # not "nas": that's the Ansible group
+    device: Dell XPS 8910, NAS (plain Debian after the rebuild, decision 011)
+    assign: static
+    current: 10.20.4.32                 # onboard 1GbE enp2s0
+    addresses: {mgmt: 10.20.10.11, servers: 10.20.20.11, storage: 10.20.30.11}
+    macs:
+      enp2s0: '02:00:00:00:00:40'       # onboard 1GbE -> mgmt, via the management switch
+      enp3s0: '02:00:00:00:00:41'       # TX401 10G (AQC113, atlantic) -> servers untagged + storage (enp3s0.30) tagged
+    notes: >-
+      Default gateway on servers (it answers routed clients). UI and SSH listen on mgmt only.
+      The primary Pi-hole uses host networking, so 10.20.20.11 is also its DNS address (decision 014).
+      Admin access from other VLANs relies on OPNsense outbound NAT on mgmt (decision 009)
+
+  - name: pihole2
+    device: Raspberry Pi 3B+, secondary Pi-hole (#10)
+    assign: static
+    current: 10.20.4.36
+    addresses: {servers: 10.20.20.12}
+    macs: {eth0: null}
+
+  - name: monitor
+    device: Raspberry Pi 4, Uptime Kuma then Prometheus + Grafana (#16)
+    assign: static
+    current: null
+    addresses: {mgmt: 10.20.10.13}
+    macs: {eth0: null}
+    notes: Checks multi-homed hosts on their mgmt address (decision 009)
+
+  # --- VMs, containers, fixed devices (.30-.99) ---
+  # Out-of-band controllers: mgmt .40-.49, .40+N for host .1N (decision 012, #63)
+  - name: pve-amt
+    device: Intel AMT on the MS-01, I226-LM nic1 (left RJ45), set in MEBx
+    assign: static
+    current: null
+    addresses: {mgmt: 10.20.10.40}
+    macs: {nic1: '02:00:00:00:00:11'}   # AMT shares the port's MAC; the OS doesn't use nic1
+    notes: >-
+      Power control, KVM (iGPU only, HDMI dummy plug), serial-over-LAN. TLS only.
+      MEBx can't tag VLANs: the port must be untagged mgmt
+
+  - name: nas-kvm
+    device: JetKVM on the NAS (iGPU HDMI + USB)
+    assign: static
+    current: null
+    addresses: {mgmt: 10.20.10.41}
+    macs: {eth0: '02:00:00:00:00:42'}
+    notes: Local auth, cloud relay off. Powered separately, so it stays up with the NAS off
+
+  - name: homeassistant
+    device: Home Assistant VM 102 on Proxmox
+    assign: reservation
+    current: 10.20.4.45
+    addresses: {lan: 10.20.50.30, iot: 10.20.60.30}
+    # Made up for the VM (bc:24:11 is Proxmox's prefix); OpenTofu sets them. net0 = lan (vmbr1 tag 50), net1 = iot (vmbr1 tag 60)
+    macs: {net0: 'bc:24:11:00:50:30', net1: 'bc:24:11:00:60:30'}
+    notes: >-
+      Decision 015: a NIC on lan for discovery, since Wi-Fi devices stay there (eero can't tag).
+      lan is a reservation with the gateway and the DNS name; iot is static in HA's network
+      settings, no gateway. Reach it at the lan address, never 10.20.60.30 from lan (asymmetric path)
+
+  - name: win11
+    device: Windows 11 VM 101 on Proxmox, shared desktop for the finance app (#27)
+    assign: reservation
+    current: null
+    addresses: {lan: 10.20.50.31}         # .30 went to homeassistant (decision 015)
+    macs: {net0: 'bc:24:11:00:50:31'}     # made up for the VM; OpenTofu sets it
+
+  - name: nas1-plug
+    device: Shelly Plug US Gen4 for the NAS's power (Wi-Fi), decision 012
+    assign: static                      # on the device, set at the cutover (#11)
+    current: null
+    addresses: {lan: 10.20.50.41}
+    macs: {wifi: '02:00:00:00:00:43'}
+    notes: >-
+      Power control for the NAS (decision 012, #63). Static, like the other recovery tools, so it
+      answers at a known address even if OPNsense's DHCP is down. Password set, cloud and Matter off

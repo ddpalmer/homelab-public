@@ -1,0 +1,14 @@
+---
+# Exact pins, installed with:
+#   ansible-galaxy collection install -r requirements.yml
+# Versions match those bundled with ansible 15.x (core 2.22.1) on 2026-12-07.
+# oxlorg.opnsense is added in #32, pinned to the installed OPNsense release.
+collections:
+  - name: ansible.posix
+    version: "2.2.2"
+  - name: community.general
+    version: "14.1.0"
+  - name: community.proxmox
+    version: "2.1.0"
+  - name: community.sops
+    version: "2.5.1"

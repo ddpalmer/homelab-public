@@ -1,0 +1,6 @@
+# /etc/default/pveproxy on pve
+# Source of truth: ansible/playbooks/templates/pve/pveproxy.j2 in the homelab repo.
+# Bind the web UI (8006) and spiceproxy (3128) to the management IP on vmbr0 only,
+# so they don't answer on the storage VLAN address (decision 007).
+# Apply with: systemctl restart pveproxy.service spiceproxy.service
+LISTEN_IP="{{ proxmox_mgmt }}"

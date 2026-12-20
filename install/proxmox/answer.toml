@@ -1,0 +1,45 @@
+# Unattended Proxmox VE install for pve (Minisforum MS-01), #54.
+# Reference: https://pve.proxmox.com/wiki/Automated_Installation
+# build-iso.sh fills in the two @...@ values, so no secret is in git.
+#
+# ERASES the WD SN520 (and nothing else). Steps: install/README.md
+
+[global]
+keyboard = "en-us"
+country = "us"
+timezone = "America/New_York"
+# No local domain chosen yet (#57); home.arpa is the one reserved for home use (RFC 8375).
+fqdn = "pve.home.arpa"
+mailto = "root@pve.home.arpa"
+root-password-hashed = "@ROOT_PASSWORD_HASH@"   # for the console and web UI; SSH is key-only
+root-ssh-keys = ["@SSH_PUBLIC_KEY@"]
+
+# Same address as in network/hosts.yaml. The gateway doesn't route until OPNsense
+# runs; ansible/playbooks/proxmox.yml provides internet access until then.
+[network]
+source = "from-answer"
+cidr = "10.20.10.10/24"
+gateway = "10.20.10.1"
+dns = "10.20.10.1"
+filter.ID_NET_NAME_MAC = "*020000000010"        # nic0
+
+[network.interface-name-pinning]
+enabled = true
+
+# Every port is listed. The installer numbers the ones that aren't (nic0, nic1...)
+# in its own order, which could clash with the names here.
+[network.interface-name-pinning.mapping]
+"02:00:00:00:00:10" = "nic0"     # 2.5GbE, right: management
+"02:00:00:00:00:11" = "nic1"     # 2.5GbE, left: Intel AMT only
+"02:00:00:00:00:12" = "nic2"     # onboard SFP+ 1: guests and storage
+"02:00:00:00:00:13" = "nic3"     # onboard SFP+ 2: spare
+"02:00:00:00:00:20" = "x710p0"   # add-in X710-DA2, passed through to OPNsense
+"02:00:00:00:00:21" = "x710p1"
+"02:00:00:00:00:30" = "wifi0"    # unused
+
+# Proxmox only, on the WD SN520. By model, so it can't pick the two 990 PROs that
+# hold the VMs. maxvz = 0: no local-lvm; VM disks go on the ZFS pool Ansible sets up.
+[disk-setup]
+filesystem = "ext4"
+filter.ID_MODEL = "*SN520*"
+lvm.maxvz = 0

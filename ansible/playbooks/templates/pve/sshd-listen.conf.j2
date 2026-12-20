@@ -1,0 +1,7 @@
+# /etc/ssh/sshd_config.d/10-listen.conf on pve
+# Source of truth: ansible/playbooks/templates/pve/sshd-listen.conf.j2 in the homelab repo.
+# SSH answers on the management IP (vmbr0) only, not on the storage VLAN (decision 007).
+# If vmbr0 has no address at boot, sshd fails to start: use the console.
+# Check with "sshd -t" before "systemctl restart ssh".
+ListenAddress {{ proxmox_mgmt }}
+PasswordAuthentication no

@@ -1,0 +1,19 @@
+---
+# The network and passthrough steps name ports. On the wrong ports they would
+# cut the host off, so check first.
+- name: Check that the port names match the MAC addresses in hosts.yaml
+  ansible.builtin.assert:
+    that:
+      - item.key in ansible_facts.interfaces
+      - ansible_facts[item.key].macaddress | lower == item.value | lower
+    fail_msg: "{{ item.key }} isn't the port with MAC {{ item.value }}. Fix the port naming in the installer's answer file (#54)."
+    quiet: true
+  loop: "{{ homelab_hosts[inventory_hostname].macs | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Check the uplink setting
+  ansible.builtin.assert:
+    that: proxmox_uplink in ['staging', 'opnsense']
+    fail_msg: "proxmox_uplink must be staging or opnsense"
+    quiet: true

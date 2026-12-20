@@ -1,0 +1,76 @@
+# VLANs and subnets: source of truth (#12). Design and conventions: docs/decisions/009-ip-addressing-plan.md
+# Status: accepted (decision 009). Nothing here is configured yet except the flat legacy LAN.
+# Hosts and their addresses: network/hosts.yaml
+
+---
+conventions:
+  subnet: 10.20.<vlan>.0/24     # the VLAN ID is the third octet
+  ranges:                         # last octet, the same in every VLAN
+    gateway: 1                    # OPNsense; absent on non-routed VLANs
+    network_gear: 2-9             # switches, APs
+    hosts: 10-29                  # physical hosts; one number per host across all its VLANs
+    fixed: 30-99                  # VMs, containers, fixed-address devices
+    dhcp: 100-199                 # dynamic pool
+    vips: 200-249                 # Kubernetes API / load balancer IPs, never DHCP
+    temporary: 250-254            # by hand for recovery, never left in place
+
+vlans:
+  - id: 10
+    name: mgmt
+    cidr: 10.20.10.0/24
+    gateway: 10.20.10.1
+    dhcp: null                    # static only
+    notes: >-
+      Admin interfaces. Untagged on Sodola port 1 (GS308 management switch, decision 012) and the switch's own
+      management VLAN. OPNsense outbound NAT on this interface for admin traffic from other VLANs
+      (multi-homed NAS, decision 009)
+  - id: 20
+    name: servers
+    cidr: 10.20.20.0/24
+    gateway: 10.20.20.1
+    dhcp: null                    # static only: everything here must work while OPNsense is down
+    notes: NAS data, both Pi-holes. Reachable from every client VLAN for DNS and SMB
+  - id: 30
+    name: storage
+    cidr: 10.20.30.0/24
+    gateway: null                 # not routed; OPNsense has no interface here
+    dhcp: null
+    notes: Proxmox host <-> NAS only (decision 007). Tagged on Sodola ports 4 and 7
+  - id: 40
+    name: cameras
+    cidr: 10.20.40.0/24
+    gateway: 10.20.40.1
+    dhcp: {start: 10.20.40.100, end: 10.20.40.199}
+    notes: No internet. Trunked over the shop fiber (#15)
+  - id: 50
+    name: lan
+    cidr: 10.20.50.0/24
+    gateway: 10.20.50.1
+    dhcp: {start: 10.20.50.100, end: 10.20.50.199}
+    notes: eeros and all Wi-Fi clients (eero can't tag), laptops, printer, Home Assistant's primary NIC (decision 015)
+  - id: 60
+    name: iot
+    cidr: 10.20.60.0/24
+    gateway: 10.20.60.1
+    dhcp: {start: 10.20.60.100, end: 10.20.60.199}
+    notes: Wired IoT and Home Assistant's second NIC (decision 015). Wi-Fi IoT stays on lan until a VLAN-capable AP
+  - id: 70
+    name: shop
+    cidr: 10.20.70.0/24
+    gateway: 10.20.70.1
+    dhcp: {start: 10.20.70.100, end: 10.20.70.199}
+    notes: 3D printers, CNC. Reachable from lan, can't reach it
+  - id: 80
+    name: lab
+    cidr: 10.20.80.0/24
+    gateway: 10.20.80.1
+    dhcp: {start: 10.20.80.100, end: 10.20.80.199}
+    notes: Kubernetes (#19). Cilium load balancer pool in 200-249
+
+# Today's flat network, retired once every host has moved (decision 009, Applying it)
+legacy:
+  - id: 1
+    name: eero-flat
+    cidr: 10.20.4.0/22
+    gateway: 10.20.4.1          # eero; OPNsense takes it over at the cutover (#11)
+    dhcp: eero

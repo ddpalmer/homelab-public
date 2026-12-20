@@ -1,0 +1,55 @@
+---
+# VM disks: a ZFS mirror on the two 990 PROs. Proxmox itself is on its own drive,
+# so after a reinstall the pool is still there and gets imported, VM disks included.
+# https://pve.proxmox.com/wiki/ZFS_on_Linux
+- name: Limit how much RAM ZFS uses for its cache
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/zfs.conf
+    content: |
+      # Managed by Ansible (homelab repo). Takes effect after a reboot.
+      options zfs zfs_arc_max={{ proxmox_zfs_arc_gib * 1024**3 }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Update the initramfs
+
+- name: Read the active ZFS pools
+  ansible.builtin.command: zpool list -H -o name
+  register: proxmox_pools
+  changed_when: false
+  check_mode: false
+
+- name: Import or create the VM pool
+  when: proxmox_vm_datastore not in proxmox_pools.stdout_lines
+  vars:
+    proxmox_pool_exists: "{{ proxmox_importable.stdout is search('(?m)^\\s*pool: ' ~ proxmox_vm_datastore ~ '$') }}"
+  block:
+    - name: Look for the pool from an earlier install
+      ansible.builtin.command: zpool import
+      register: proxmox_importable
+      changed_when: false
+      # rc 1 also means "no pools available to import"
+      failed_when: proxmox_importable.rc not in [0, 1]
+      check_mode: false
+
+    # -f: the pool was last used by the old install, which ZFS sees as another host.
+    - name: Import it
+      ansible.builtin.command: "zpool import -f -d /dev/disk/by-id {{ proxmox_vm_datastore }}"
+      when: proxmox_pool_exists
+      changed_when: true
+
+    - name: Create it
+      ansible.builtin.include_tasks: storage_create.yml
+      when: not proxmox_pool_exists
+
+- name: Read Proxmox's storages
+  ansible.builtin.command: pvesh get /storage --output-format json
+  register: proxmox_storages
+  changed_when: false
+  check_mode: false
+
+- name: Let Proxmox use the pool for VM disks
+  ansible.builtin.command:
+    argv: [pvesm, add, zfspool, "{{ proxmox_vm_datastore }}", --pool, "{{ proxmox_vm_datastore }}", --content, "images,rootdir", --sparse, "1"]
+  when: proxmox_vm_datastore not in (proxmox_storages.stdout | from_json | map(attribute='storage'))
+  changed_when: true

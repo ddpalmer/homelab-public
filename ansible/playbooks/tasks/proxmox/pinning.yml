@@ -1,0 +1,29 @@
+---
+# Only root@pam may set affinity, so it's here and not in OpenTofu.
+- name: See if the OPNsense VM exists
+  ansible.builtin.stat:
+    path: "/etc/pve/qemu-server/{{ proxmox_opnsense_vmid }}.conf"
+  register: proxmox_opnsense_conf
+
+- name: Pin OPNsense to the P-cores
+  when: proxmox_opnsense_conf.stat.exists
+  block:
+    # The kernel lists a hybrid CPU's P-core threads here, e.g. 0-11.
+    - name: Read which CPUs are P-cores
+      ansible.builtin.command: cat /sys/devices/cpu_core/cpus
+      register: proxmox_pcores
+      changed_when: false
+      check_mode: false
+
+    - name: Read the VM's config
+      ansible.builtin.command: "pvesh get /nodes/{{ inventory_hostname }}/qemu/{{ proxmox_opnsense_vmid }}/config --output-format json"
+      register: proxmox_opnsense_config
+      changed_when: false
+      check_mode: false
+
+    - name: Set the CPU affinity
+      ansible.builtin.command:
+        argv: [qm, set, "{{ proxmox_opnsense_vmid }}", --affinity, "{{ proxmox_pcores.stdout | trim }}"]
+      when: (proxmox_opnsense_config.stdout | from_json).affinity | default('') != proxmox_pcores.stdout | trim
+      changed_when: true
+      notify: Say OPNsense needs a restart

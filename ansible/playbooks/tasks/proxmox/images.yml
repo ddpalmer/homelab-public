@@ -1,0 +1,61 @@
+---
+# OpenTofu can't do this part: downloading to the host needs more rights than
+# its token has, and Proxmox can't import a compressed image.
+- name: Read what the local storage may hold
+  ansible.builtin.command: pvesh get /storage/local --output-format json
+  register: proxmox_local_storage
+  changed_when: false
+  check_mode: false
+
+- name: Let the local storage hold disk images to import
+  vars:
+    content: "{{ (proxmox_local_storage.stdout | from_json).content }}"
+  ansible.builtin.command:
+    argv: [pvesm, set, local, --content, "{{ content }},import"]
+  when: "'import' not in content | split(',')"
+  changed_when: true
+
+- name: Create the image directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ proxmox_images | map(attribute='dir') | unique }}"
+
+- name: See which images are there
+  ansible.builtin.stat:
+    path: "{{ item.dir }}/{{ item.name }}"
+    get_checksum: false
+  loop: "{{ proxmox_images }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: proxmox_image_files
+
+- name: Download and verify missing images
+  ansible.builtin.get_url:
+    url: "{{ item.item.url }}"
+    dest: "/var/tmp/{{ item.item.url | basename }}"
+    checksum: "sha256:{{ item.item.sha256 }}"
+    mode: "0600"
+  loop: "{{ proxmox_image_files.results | rejectattr('stat.exists') }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+# Unpacked under another name first, so an interrupted run never leaves half an
+# image where OpenTofu would use it.
+- name: Unpack missing images
+  vars:
+    target: "{{ item.item.dir }}/{{ item.item.name }}"
+    archive: "/var/tmp/{{ item.item.url | basename }}"
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      {{ item.item.unpack }} -dc {{ archive | quote }} > {{ (target ~ '.part') | quote }}
+      mv {{ (target ~ '.part') | quote }} {{ target | quote }}
+      rm {{ archive | quote }}
+    creates: "{{ target }}"
+  loop: "{{ proxmox_image_files.results | rejectattr('stat.exists') }}"
+  loop_control:
+    label: "{{ item.item.name }}"

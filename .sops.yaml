@@ -1,0 +1,7 @@
+# sops creation rules: `sops edit <file>.sops.yml` encrypts to these recipients.
+# Public keys only; the private key never goes in git. Decision 006, #31.
+# The recipient is a placeholder in this public copy. No encrypted files are published.
+---
+creation_rules:
+  - path_regex: \.sops\.ya?ml$
+    age: age1-replace-with-your-public-key

@@ -1,0 +1,99 @@
+---
+# How pve reaches the internet (docs/rebuild-plan.md, Phases 2 and 3):
+#   staging   through the eero on VLAN 99, until OPNsense routes mgmt
+#   opnsense  through OPNsense on mgmt, the permanent setup (from Phase 3)
+proxmox_uplink: staging
+
+# Staging only: pve's address on the eero LAN, from network/*.yaml.
+proxmox_staging_vlan: 99
+proxmox_staging_lan: >-
+  {{ (lookup('ansible.builtin.file', homelab_network_dir ~ '/vlans.yaml') | from_yaml).legacy | first }}
+proxmox_staging_address: "{{ homelab_hosts[inventory_hostname].current }}/{{ proxmox_staging_lan.cidr | split('/') | last }}"
+
+proxmox_mgmt: "{{ homelab_hosts[inventory_hostname].addresses.mgmt }}"
+proxmox_dns: "{{ proxmox_staging_lan.gateway if proxmox_uplink == 'staging' else homelab_vlans.mgmt.gateway }}"
+
+# Full system upgrade. Off by default: this box runs the router, so upgrades are
+# asked for (-e proxmox_upgrade=true), never a side effect.
+proxmox_upgrade: false
+
+proxmox_packages:
+  - bzip2          # unpacks the OPNsense image
+  - ethtool
+  - iperf3
+  - linux-cpupower # includes turbostat
+  - lm-sensors
+  - msr-tools
+  - nvme-cli
+  - stress-ng
+  - xz-utils       # unpacks the Home Assistant image
+
+# The add-in X710-DA2, for OPNsense. By slot, never by ID: the onboard X710 has
+# the same ID and carries the host's own network.
+proxmox_x710_mapping: x710-da2
+proxmox_x710_path: "0000:01:00"
+proxmox_x710_id: "8086:1572"
+proxmox_x710_sysfs: "/sys/bus/pci/devices/{{ proxmox_x710_path }}.0"
+
+# The VM images terraform/proxmox/ refers to by file name: change both together.
+# Checksums are the publishers', for the compressed files.
+proxmox_images:
+  - name: OPNsense-26.7-dvd-amd64.iso
+    dir: /var/lib/vz/template/iso
+    url: https://pkg.opnsense.org/releases/26.7/OPNsense-26.7-dvd-amd64.iso.bz2
+    sha256: 95cafedda6d5b22ce832e249dc2309110fbee19f813ad78cf28bb3d387186bfb
+    unpack: bzip2
+  - name: haos_ova-18.4.qcow2
+    dir: /var/lib/vz/import
+    url: https://github.com/home-assistant/operating-system/releases/download/18.4/haos_ova-18.4.qcow2.xz
+    sha256: 756ec485b1b153099ca53e88a5eebd63a801d56b791afe5c6d63ef94a35dc02d
+    unpack: xz
+
+# VM disks: a ZFS mirror named proxmox_vm_datastore (below) on the two 990 PROs,
+# found by model. Wiping is asked for, like upgrades.
+proxmox_vm_disks: "nvme-Samsung_SSD_990_PRO_2TB_*"
+proxmox_wipe_vm_disks: false
+proxmox_zfs_arc_gib: 8                # ZFS would otherwise take far more of the RAM
+
+# OpenTofu's account (terraform/proxmox/README.md).
+proxmox_tofu_user: tofu@pve
+proxmox_tofu_token: homelab
+proxmox_vm_datastore: vmpool          # same as vm_datastore in terraform/proxmox/
+proxmox_tofu_vlans: [lan, iot, lab]   # the only VLANs it may put a VM on
+
+proxmox_tofu_roles:
+  TofuVM:
+    - VM.Allocate
+    - VM.Audit
+    - VM.Config.CDROM
+    - VM.Config.CPU
+    - VM.Config.Disk
+    - VM.Config.HWType
+    - VM.Config.Memory
+    - VM.Config.Network
+    - VM.Config.Options
+    - VM.GuestAgent.Audit
+    - VM.PowerMgmt
+  # Proxmox asks for this on / to set a VM's startup order.
+  TofuStartupOrder:
+    - Sys.Modify
+
+# PVE* roles are built in. propagate 0 keeps Sys.Modify on / itself, so it
+# doesn't reach /nodes, /storage or anything else below.
+proxmox_tofu_acls: >-
+  {{
+    [
+      {'path': '/', 'role': 'TofuStartupOrder', 'propagate': 0},
+      {'path': '/vms', 'role': 'TofuVM', 'propagate': 1},
+      {'path': '/nodes/' ~ inventory_hostname, 'role': 'PVEAuditor', 'propagate': 1},
+      {'path': '/storage/local', 'role': 'PVEDatastoreUser', 'propagate': 1},
+      {'path': '/storage/' ~ proxmox_vm_datastore, 'role': 'PVEDatastoreUser', 'propagate': 1},
+      {'path': '/mapping/pci/' ~ proxmox_x710_mapping, 'role': 'PVEMappingUser', 'propagate': 1},
+    ]
+    + (proxmox_tofu_vlans | map('extract', homelab_vlans, 'id') | map('string')
+       | map('regex_replace', '^', '/sdn/zones/localnetwork/vmbr1/')
+       | map('community.general.dict_kv', 'path')
+       | map('combine', {'role': 'PVESDNUser', 'propagate': 1}) | list)
+  }}
+
+proxmox_opnsense_vmid: 100

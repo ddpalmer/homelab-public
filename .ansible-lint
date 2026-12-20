@@ -1,0 +1,12 @@
+---
+# ansible-lint config. Run from the repo root: ansible-lint
+# production is the strictest profile; relax a rule here, with a reason,
+# rather than lowering the profile.
+profile: production
+
+exclude_paths:
+  - .github/
+  - ansible/collections/
+  - docs/
+  - network/          # plain data, checked by yamllint
+  - "**/*.sops.yml"   # encrypted; CI has no key

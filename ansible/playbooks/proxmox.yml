@@ -1,0 +1,90 @@
+---
+# Sets up the Proxmox host after the unattended install (#33). Run from ansible/:
+#   ansible-playbook playbooks/proxmox.yml --check --diff
+#   ansible-playbook playbooks/proxmox.yml
+# Steps and what has to exist first: playbooks/README.md
+- name: Set up the Proxmox host
+  hosts: proxmox
+  gather_facts: true
+
+  tasks:
+    - name: Check this is the right hardware
+      ansible.builtin.import_tasks: tasks/proxmox/preflight.yml
+      tags: [always]
+
+    - name: Network and where the admin services listen
+      ansible.builtin.import_tasks: tasks/proxmox/network.yml
+      tags: [network]
+
+    # Internet access has to work before the package and image downloads.
+    - name: Apply the network now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Package repos and packages
+      ansible.builtin.import_tasks: tasks/proxmox/packages.yml
+      tags: [packages]
+
+    - name: Kernel options and VFIO
+      ansible.builtin.import_tasks: tasks/proxmox/kernel.yml
+      tags: [kernel]
+
+    - name: Storage for VM disks
+      ansible.builtin.import_tasks: tasks/proxmox/storage.yml
+      tags: [storage]
+
+    - name: PCI mapping for the X710
+      ansible.builtin.import_tasks: tasks/proxmox/mapping.yml
+      tags: [mapping]
+
+    - name: VM images
+      ansible.builtin.import_tasks: tasks/proxmox/images.yml
+      tags: [images]
+
+    - name: OpenTofu's account
+      ansible.builtin.import_tasks: tasks/proxmox/tofu_access.yml
+      tags: [access]
+
+    - name: CPU pinning for OPNsense
+      ansible.builtin.import_tasks: tasks/proxmox/pinning.yml
+      tags: [pinning]
+
+  handlers:
+    - name: Reload network interfaces
+      ansible.builtin.command: ifreload -a
+      changed_when: true
+
+    - name: Check the sshd config
+      ansible.builtin.command: sshd -t
+      changed_when: false
+      listen: Restart sshd
+
+    - name: Restart sshd with the new config
+      ansible.builtin.service:
+        name: ssh
+        state: restarted
+      listen: Restart sshd
+
+    - name: Restart the web UI
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: restarted
+      loop: [pveproxy, spiceproxy]
+
+    - name: Update GRUB
+      ansible.builtin.command: update-grub
+      changed_when: true
+      notify: Say a reboot is needed
+
+    - name: Update the initramfs
+      ansible.builtin.command: update-initramfs -u -k all
+      changed_when: true
+      notify: Say a reboot is needed
+
+    # Never rebooted from here: later, this box is the router.
+    - name: Say a reboot is needed
+      ansible.builtin.debug:
+        msg: "Reboot {{ inventory_hostname }} to finish: the kernel options or VFIO modules changed."
+
+    - name: Say OPNsense needs a restart
+      ansible.builtin.debug:
+        msg: "Shut down and start VM {{ proxmox_opnsense_vmid }} for the pinning to take effect. Once it's the live router, that's an outage."

@@ -1,0 +1,42 @@
+---
+# https://pve.proxmox.com/wiki/Package_Repositories
+- name: Add the no-subscription repo
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/proxmox.sources
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/pve
+      Suites: {{ ansible_facts.distribution_release }}
+      Components: pve-no-subscription
+      Signed-By: /usr/share/keyrings/proxmox-archive-keyring.gpg
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Look for the subscription-only repos
+  ansible.builtin.stat:
+    path: "/etc/apt/sources.list.d/{{ item }}.sources"
+  loop: [pve-enterprise, ceph]
+  register: proxmox_paid_repos
+
+- name: Turn off the subscription-only repos
+  ansible.builtin.lineinfile:
+    path: "{{ item.stat.path }}"
+    regexp: '^Enabled:'
+    insertafter: '^Types:'
+    line: "Enabled: no"
+  loop: "{{ proxmox_paid_repos.results | selectattr('stat.exists') }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Install packages
+  ansible.builtin.apt:
+    name: "{{ proxmox_packages }}"
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Upgrade everything (only with -e proxmox_upgrade=true)
+  ansible.builtin.apt:
+    upgrade: dist
+    update_cache: true
+  when: proxmox_upgrade | bool

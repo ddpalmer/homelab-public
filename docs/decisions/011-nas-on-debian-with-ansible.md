@@ -10,7 +10,7 @@ That made the NAS the one box that couldn't be rebuilt from the repo. I found we
 
 ## Decision
 
-- **Debian 13 netinst** on a new M.2 NVMe SSD (the 840 PRO was retired 2026-12-06, #79), installed with a preseed file from `install/`.
+- **Debian 13 netinst** on a new M.2 NVMe SSD (the 840 PRO was retired 2026-12-06, #79), installed with a preseed file from [`install/`](../../install/).
 - **Ansible configures everything:** the network (`enp2s0` `mgmt`, `enp3s0` `servers`, `enp3s0.30` `storage`), mergerfs, SnapRAID, Samba, NFS, smartd, SSH hardening, and Docker Compose for the stacks in `services/`.
 - **Storage layout unchanged from 001:** each 8TB drive formatted on its own, three pooled with mergerfs, one SnapRAID parity, no ZFS or mdadm over USB.
 - **SnapRAID v14 or newer with its daemon** for scheduled sync, scrub and alerts, as [Perfect Media Server](https://perfectmediaserver.com/02-tech-stack/snapraid/) now recommends **(verify the version when pinning)**.
@@ -27,5 +27,8 @@ That made the NAS the one box that couldn't be rebuilt from the repo. I found we
 
 - **No storage web UI.** Disk health, SnapRAID status and free space must show up in monitoring (#16): Scrutiny for SMART history, the SnapRAID daemon's web UI, and Grafana.
 - **More to write.** Shares, users and SMART schedules become Ansible tasks instead of forms.
-- **Runbook change.** The [OMV backup and restore runbook](../runbooks/omv-backup-restore.md) stops applying after the rebuild. The restore path becomes "reinstall and run the playbook", which needs its own runbook.
+- **Runbook change.** The OMV backup and restore runbook was deleted 2026-12-20, because the OMV OS disk is retired and won't be restored. The restore path becomes "reinstall and run the playbook", which needs its own runbook, written with the NAS playbook in Phase 4. Three points carry over:
+  - Unplug the USB drives while installing the OS, so the installer can't touch a data disk.
+  - Run `snapraid diff` before the first `sync` after a rebuild. If a disk didn't mount, a sync records its files as deleted.
+  - Losing the OS disk doesn't lose data: each data disk is a plain filesystem that any Linux can mount.
 - **OMV plugins go away:** `writecache` (#3), `backup`, `compose` and `nut` are replaced by their plain Debian equivalents (NUT for #13 via Ansible).
