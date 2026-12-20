@@ -2,7 +2,7 @@
 
 Design docs, decision records, and runbooks for my home network and homelab: a Proxmox host running an OPNsense router VM, a mergerfs + SnapRAID NAS, Raspberry Pis, and a fiber link to a detached shop building.
 
-This is a public copy of a private repo. Hardware inventory, DHCP reservations, and raw planning notes stay private, and IP addresses here are placeholders. Issue numbers (#N) refer to the private repo's issues.
+This is a public copy of a private repo. Hardware inventory, DHCP reservations, raw planning notes and the code itself stay private, and IP addresses here are placeholders. Issue numbers (#N) refer to the private repo's issues.
 
 ## What's here
 
@@ -23,8 +23,9 @@ This is a public copy of a private repo. Hardware inventory, DHCP reservations, 
 
 ## Status
 
-- **Built:** Proxmox VE on a Minisforum MS-01, X710-DA2 tested and passed through to a test OPNsense VM, Sodola 10G core switch racked with a GS308 management switch, NAS hardware refreshed (new PSU) and waiting to be rebuilt on Debian with mergerfs and SnapRAID
-- **Next:** the [rebuild](docs/rebuild-plan.md): unattended installs and Ansible/OpenTofu code first, then OPNsense with VLANs built behind the existing router, one cutover
+- **Built:** Proxmox VE on a Minisforum MS-01, X710-DA2 tested and passed through to a test OPNsense VM, Sodola 10G core switch racked with a GS308 management switch, NAS hardware refreshed (new PSU and OS drive) and waiting to be rebuilt on Debian with mergerfs and SnapRAID
+- **Written, not run on the real host yet:** the unattended Proxmox install, an Ansible playbook for the host, and OpenTofu definitions for the OPNsense, Home Assistant and Windows VMs, with encrypted state in S3. The code is in the private repo
+- **Next:** the [rebuild](docs/rebuild-plan.md): the remaining install files and the OPNsense playbook, then the switch, Proxmox and OPNsense with VLANs built behind the existing router, one cutover
 - **Planned:** Talos Kubernetes cluster with Cilium and Argo CD, real TLS with cert-manager, PR-driven OpenTofu with a self-hosted runner and OIDC to AWS, Prometheus/Loki/Grafana, SSO and OpenBao, off-site backups
 
 ## How it's run
